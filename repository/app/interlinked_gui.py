@@ -30,10 +30,11 @@ from urllib.parse import parse_qs, urlsplit
 import uuid
 import webbrowser
 
-MAGIX_SHA='0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f'
-BASE_SHA='c60fb2559a90a2301aa3d741c1d2e676e5ed90559fb40a63e27ef83d75f697aa'
+MAGIX_SHA='2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9'
+BASE_SHA='973753cc6e3104f49a31a8a627f17d1b0a8044b2c5a621d6c2726d4f11bf8643'
 INDEX_SHA='bccb71983d23a3baa88926aca4d14fe6ce95d003e46e1d3d696350e47b746a83'
-CLIENT_SEAL_SHA='362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc'
+CLIENT_SEAL_SHA='117fae5878f268778f32cda9ff4cbab2641ed6b8f06d2b9ee9cfd42fa810dfb6'
+LEGACY_CLIENT_PINS=('362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc','0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f','c60fb2559a90a2301aa3d741c1d2e676e5ed90559fb40a63e27ef83d75f697aa')
 KIT=Path(r'C:\Users\Jude\Documents\MSI-Project-Library')
 CACHE=Path(r'C:\Users\Jude\AppData\Local\ProjectLibrary\Cache')
 STATIC={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
@@ -295,6 +296,7 @@ class Runtime:
     audit:dict|None=None
     demo:bool=False
     python:Path|None=None
+    launcher_sha256:str|None=None
 
 def demo_runtime(state):
     projects=[]
@@ -320,7 +322,13 @@ def production_runtime():
     need(seal.get('format')=='interlinked-gui-checksums-v10' and set(seal.get('files',{}))==expected,'GUI seal is missing or incomplete.')
     for rel,sha in seal['files'].items():
         path=ordinary(app/rel);need(digest(path)==sha,'GUI file differs: '+rel)
-    for name,sha in (('magix_projects.py',MAGIX_SHA),('magix_workspace.py',BASE_SHA),('MAGIX-All-Projects-Index.json',INDEX_SHA)):
+    client=ordinary(KIT/'Project-Library-Client')
+    seal_path=ordinary(client/'HELPER-CHECKSUMS.json')
+    actual_seal=digest(seal_path)
+    generations={CLIENT_SEAL_SHA:(MAGIX_SHA,BASE_SHA),LEGACY_CLIENT_PINS[0]:LEGACY_CLIENT_PINS[1:]}
+    need(actual_seal in generations,'Reviewed client seal differs.')
+    launcher_sha,base_sha=generations[actual_seal]
+    for name,sha in (('magix_projects.py',launcher_sha),('magix_workspace.py',base_sha),('MAGIX-All-Projects-Index.json',INDEX_SHA)):
         need(digest(ordinary(KIT/name))==sha,'Reviewed dependency differs: '+name)
     index=read_json(KIT/'MAGIX-All-Projects-Index.json',2*1024*1024)
     need(len(index.get('projects',[]))==43,'Unexpected reviewed project index.')
@@ -331,9 +339,6 @@ def production_runtime():
         audit=read_json(path)
         need(audit.get('format')=='magix-media-audit-gui-v1','Unknown reviewed media audit format.')
     python=ordinary(KIT/'Project-Library-Client/Runtime/python.exe')
-    client=ordinary(KIT/'Project-Library-Client')
-    seal_path=ordinary(client/'HELPER-CHECKSUMS.json')
-    need(digest(seal_path)==CLIENT_SEAL_SHA,'Original reviewed client seal differs.')
     client_seal=read_json(seal_path)
     need(client_seal.get('format')=='project-library-client-checksums-v1' and len(client_seal.get('files',[]))==52,'Original client seal is incomplete.')
     seen=set()
@@ -341,7 +346,7 @@ def production_runtime():
         rel=row['path'];need(isinstance(rel,str) and rel not in seen and not rel.startswith(('/','\\')) and '\\' not in rel and ':' not in rel and all(p not in ('','.','..') for p in rel.split('/')),'Unsafe original client seal path.')
         seen.add(rel);path=ordinary(client/rel)
         need(path.stat().st_size==row['bytes'] and digest(path)==row['sha256'],'Reviewed client file differs: '+rel)
-    return Runtime(KIT,CACHE,KIT/'INTERLINKED-GUI-State',app/'web',index,audit,False,python)
+    return Runtime(KIT,CACHE,KIT/'INTERLINKED-GUI-State',app/'web',index,audit,False,python,launcher_sha)
 
 class Controller:
     def __init__(self,runtime,process_factory=subprocess.Popen):
@@ -527,7 +532,7 @@ class Controller:
             if action=='release':need(expected_revision==self.revision,'The operation state changed. Review the selected project and confirm Free space again.')
             args=self.arguments(action,project,entry,confirmation)
             if not self.r.demo:
-                need(digest(ordinary(self.r.kit/'magix_projects.py'))==MAGIX_SHA,'Reviewed launcher changed; no command started.')
+                need(digest(ordinary(self.r.kit/'magix_projects.py'))==(self.r.launcher_sha256 or MAGIX_SHA),'Reviewed launcher changed; no command started.')
             self.revision+=1
             self.job=dict(id=uuid.uuid4().hex,action=action,projectId=project,entry=entry,status='STARTING',startedUtc=utc(),finishedUtc=None,exitCode=None,awaitingDone=False,promptGeneration=0,demo=self.r.demo)
             self.output.clear();self.demo_done.clear()

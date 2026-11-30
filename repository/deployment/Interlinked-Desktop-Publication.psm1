@@ -178,16 +178,23 @@ function Assert-DesktopLauncherMigration($Context,$Migration,[hashtable]$Rows,[h
 
 function Assert-DesktopBaseline($Context,[switch]$AfterMigration) {
     $migration=Get-DesktopLauncherMigration $Context
-    foreach($name in $Context.Pins.Keys){
-        $path=Join-DesktopSafe $Context.Kit $name
-        Assert-DesktopOrdinary $path
-        $expected=if($AfterMigration -and $migration -and $name -ceq 'magix_projects.py'){$migration.afterSha256}else{$Context.Pins[$name]}
-        if((Get-DesktopDigest $path) -cne $expected){throw ('Accepted dependency differs: '+$name)}
-    }
     $client=Join-Path $Context.Kit 'Project-Library-Client'
     $sealPath=Join-Path $client 'HELPER-CHECKSUMS.json'
     Assert-DesktopOrdinary $sealPath
-    if((Get-DesktopDigest $sealPath) -cne $Context.ClientSealSha256){throw 'Original client seal differs.'}
+    $actualSeal=Get-DesktopDigest $sealPath
+    $pins=$Context.Pins
+    $fetchBaseline=$Context.PSObject.Properties['FetchBaseline']
+    if(-not $migration -and $fetchBaseline -and $actualSeal -ceq $fetchBaseline.Value.ClientSealSha256){
+        $pins=$pins.Clone()
+        $pins['magix_projects.py']=$fetchBaseline.Value.LauncherSha256
+        $pins['magix_workspace.py']=$fetchBaseline.Value.BaseSha256
+    }elseif($actualSeal -cne $Context.ClientSealSha256){throw 'Original client seal differs.'}
+    foreach($name in $pins.Keys){
+        $path=Join-DesktopSafe $Context.Kit $name
+        Assert-DesktopOrdinary $path
+        $expected=if($AfterMigration -and $migration -and $name -ceq 'magix_projects.py'){$migration.afterSha256}else{$pins[$name]}
+        if((Get-DesktopDigest $path) -cne $expected){throw ('Accepted dependency differs: '+$name)}
+    }
     $seal=Read-DesktopJson $sealPath
     if($seal.format -cne 'project-library-client-checksums-v1' -or @($seal.files).Count -ne $Context.ClientFileCount){throw 'Original client seal schema/count differs.'}
     $seen=@{}

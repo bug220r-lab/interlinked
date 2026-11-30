@@ -244,6 +244,66 @@ class Tests(unittest.TestCase):
         self.assertEqual(len([r for r in records if r['kind'] == 'page']), 1)
         self.assertEqual(coverage['issues']['stale_page_projection'], 1)
 
+    def test_page_import_to_memory_and_verified_legacy_upgrade(self):
+        from interlinked_history_store import HistoryStore
+        source = conversation('private', restricted=True)
+        source['mapping']['a']['message']['metadata']['page_id'] = 'reverse'
+        public_chat = conversation('public-chat')
+        public_chat['mapping']['a']['message']['metadata'] = {'file_id': 'file_clean'}
+        groups = dict(chats=[dict(id='group1', messages=[dict(id='one', page_id='from-group')])])
+        fixtures = {
+            'public': {}, 'linked': {'conversation_id': 'public-chat'},
+            'private': {'conversation_id': 'private'}, 'reverse': {},
+            'group': {'group_chat_id': 'group1'}, 'file': {'asset_id': 'file_fixture'},
+            'from-group': {}, 'orphan-file': {'asset_id': 'file_orphan'},
+            'public-file': {'asset_id': 'file_clean'}, 'mixed-files': {'asset_ids': ['file_fixture', 'file_clean']},
+            'optout': {'is_do_not_remember': True}, 'unknown': {'conversation_id': 'absent'},
+            'opaque': {'provenance': {'custom': 'unrecognized'}},
+        }
+        files = {'group_chats.json': j(groups), 'file_orphan.dat': b'Unknown source.', 'file_clean.dat': b'Public file.'}
+        for pid, fields in fixtures.items():
+            files['pages/' + pid + '/current.json'] = j(dict(includes_current_sequence=True,
+                head=dict(page_id=pid, current_sequence=1), projection=dict(page_id=pid, title=pid,
+                materialized_search_text='Fixture ' + pid, projection_through_sequence=1, **fields)))
+        self.export(files, [source, public_chat])
+        receipt, records, coverage = self.parse()
+        def check_candidates(store):
+            rows = store.memory_input_page(limit=100)['sources']
+            self.assertEqual({r['title'] for r in rows if r['kind'] == 'page'}, {'public', 'linked', 'public-file'})
+        store = HistoryStore(self.root / 'fresh')
+        self.addCleanup(store.close)
+        store.activate(store.build(records, receipt, coverage)['generationId'])
+        check_candidates(store)
+
+        # Build the exact revision/metadata the v1.0 Page adapter emitted.
+        old = []
+        for pid in fixtures:
+            old.append(h._record('page:' + pid, 'page', pid, 'Fixture ' + pid, None, False,
+                dict(path='pages/' + pid + '/current.json', pageId=pid, sequence=1, revision=None, checkpointId=None)))
+        previous = HistoryStore(self.root / 'previous')
+        self.addCleanup(previous.close)
+        previous.activate(previous.build(old, dict(receipt, adapterVersion='chatgpt-export-v1.0'),
+            dict(adapterVersion='chatgpt-export-v1.0'))['generationId'])
+        self.assertEqual(previous.memory_input_page()['sources'], [])
+        for _ in range(2):
+            previous.activate(previous.build(records, receipt, coverage)['generationId'])
+            check_candidates(previous)
+        # A changed origin file can remove an inbound opt-out or group link.
+        # A matching Page text/revision alone cannot attest to the old policy.
+        changed = HistoryStore(self.root / 'changed')
+        self.addCleanup(changed.close)
+        changed_entries = [dict(entry, sha256='a' * 64) if entry['path'] == 'group_chats.json' else entry
+                           for entry in receipt['entries']]
+        changed.activate(changed.build(old, dict(receipt, entries=changed_entries),
+            dict(adapterVersion='chatgpt-export-v1.0'))['generationId'])
+        changed.activate(changed.build(records, receipt, coverage)['generationId'])
+        self.assertFalse(any(r['kind'] == 'page' for r in changed.memory_input_page(limit=100)['sources']))
+        unknown = HistoryStore(self.root / 'unknown')
+        self.addCleanup(unknown.close)
+        unknown.activate(unknown.build(old)['generationId'])
+        unknown.activate(unknown.build(records, receipt, coverage)['generationId'])
+        self.assertFalse(any(r['kind'] == 'page' for r in unknown.memory_input_page(limit=100)['sources']))
+
     def test_dat_ooxml_and_spreadsheet_formula_passive(self):
         names = {'file_fixture.dat': 'fixture.txt', 'file_doc.dat': 'report.docx', 'file_sheet.dat': 'sheet.xlsx', 'file_slide.dat': 'slides.pptx'}
         self.export({'file_doc.dat': ooxml('docx'), 'file_sheet.dat': ooxml('xlsx'), 'file_slide.dat': ooxml('pptx'), 'conversation_asset_file_names.json': j(names)})

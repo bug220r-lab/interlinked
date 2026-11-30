@@ -21,8 +21,10 @@ import time
 import types
 import uuid
 
-ENGINE_SHA = '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d'
-SEAL_SHA = '362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc'
+ENGINE_SHA = 'aea4ed5f994ba4a01d3d21c3d925fe052f2486dc5842a6e20f811ba75aecd19c'
+SEAL_SHA = '117fae5878f268778f32cda9ff4cbab2641ed6b8f06d2b9ee9cfd42fa810dfb6'
+LEGACY_ENGINE_SHA = '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d'
+LEGACY_SEAL_SHA = '362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc'
 PROJECT = 'magix-redacted-sample-test-7cfd6b1eea'
 DOCS = 'Drive_C/Users/jlewi/OneDrive/Documents'
 DEFAULT_MVP = DOCS + '/redacted sample test/redacted sample test .MVP'
@@ -37,19 +39,22 @@ def need(value, message):
 
 def hash_bytes(data): return hashlib.sha256(data).hexdigest()
 
-def load_engine(path):
-    need(hash_bytes(Path(path).read_bytes()) == ENGINE_SHA, 'Frozen client engine hash differs.')
+def load_engine(path, expected=None):
+    actual = hash_bytes(Path(path).read_bytes())
+    need(actual in (ENGINE_SHA, LEGACY_ENGINE_SHA) and (expected is None or actual == expected), 'Frozen client engine hash differs.')
     spec = importlib.util.spec_from_file_location('frozen_magix_library', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.reviewed_engine_sha256 = actual
     return module
 
 def verify_sealed_client(root):
     seal = (root/'HELPER-CHECKSUMS.json').read_bytes()
-    need(hash_bytes(seal) == SEAL_SHA, 'Client checksum manifest differs.')
+    expected = {SEAL_SHA: ENGINE_SHA, LEGACY_SEAL_SHA: LEGACY_ENGINE_SHA}.get(hash_bytes(seal))
+    need(expected is not None, 'Client checksum manifest differs.')
     value = json.loads(seal)
     need(value['format'] == 'project-library-client-checksums-v1' and len(value['files']) == 52, 'Unexpected client seal.')
-    engine = load_engine(root/'project_library.py')
+    engine = load_engine(root/'project_library.py', expected)
     for row in value['files']:
         path = engine.join(root, row['path'])
         need(engine.regular(path).st_size == row['bytes'] and engine.file_digest(path) == row['sha256'], 'Sealed client file differs: '+row['path'])
@@ -234,7 +239,7 @@ class Workspace:
     def run_client(self, command, confirmation=None):
         client = self.c.client_path or self.c.kit/'Project-Library-Client/project_library.py'
         python = self.c.python_path or self.c.kit/'Project-Library-Client/Runtime/python.exe'
-        need(self.e.file_digest(client) == ENGINE_SHA, 'Frozen engine changed.')
+        need(self.e.file_digest(client) == self.e.reviewed_engine_sha256, 'Frozen engine changed.')
         args = [str(python), '-B', '-X', 'utf8', str(client), '--library', self.c.library, '--returns', self.c.returns, '--cache', str(self.c.cache)]
         if self.c.test_local: args.append('--test-local')
         args += [command, self.c.project]

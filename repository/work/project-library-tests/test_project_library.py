@@ -17,14 +17,15 @@ spec=importlib.util.spec_from_file_location('project_library',ENGINE);m=importli
 
 class ClientTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory(prefix='fixture-',dir=HERE);self.base=Path(self.tmp.name)
+        self.tmp=tempfile.TemporaryDirectory(prefix='fixture-',dir=m.fs(HERE));self.base=HERE/Path(self.tmp.name).name
         self.library=self.base/'library';self.returns=self.base/'returns';self.cache=self.base/'cache'
         self.library.mkdir();self.returns.mkdir();(self.library/'.library-access.lock').write_bytes(b'fixture')
         self.rows=[];self.add_source('a.txt',b'original a');self.add_source('nested/b.txt',b'original b');self.add_source('deleted.txt',b'original deleted')
         self.publish();self.root=self.cache/'sample';self.files=self.root/'Files/Drive_C/project'
     def tearDown(self):self.tmp.cleanup()
     def add_source(self,name,content,kind='file'):
-        rel='Drive_C/project/'+name;p=self.library/'Sources'/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(content);s=p.stat()
+        rel='Drive_C/project/'+name;p=self.library/'Sources'/rel;fixture_path=Path(m.fs(p))
+        fixture_path.parent.mkdir(parents=True,exist_ok=True);fixture_path.write_bytes(content);s=fixture_path.stat()
         self.rows.append(dict(path=rel,sourceRelative='Sources/'+rel,bytes=s.st_size,mtime_ns=s.st_mtime_ns,kind=kind));return p
     def publish(self):
         (self.library/'catalog.json').write_text(json.dumps(dict(format='project-library-catalog-v1',catalogId='fixture-catalog',projects=[dict(id='sample',name='Fixture',description='Synthetic',files=self.rows,notes=[],warnings=[])])),encoding='utf-8')
@@ -54,6 +55,18 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(m.scan(self.root/'Files')[0],{});self.assertTrue((self.root/'events.jsonl').exists())
         for path,content in original.items():self.assertEqual((self.library/path).read_bytes(),content)
         self.okay('fetch');self.assertEqual((self.files/'nested/b.txt').read_bytes(),b'edited b')
+    def test_ready_fetch_keeps_deletion_until_save(self):
+        self.okay('fetch')
+        self.okay('save')
+        target = self.files / 'deleted.txt'
+        target.unlink()
+        self.assertEqual(self.call('fetch'), 2)
+        self.assertEqual(self.last['status'], 'BLOCKED')
+        self.assertIn('deleted locally', self.last['error'])
+        self.assertFalse(target.exists())
+        self.okay('save')
+        self.assertIn('Drive_C/project/deleted.txt', self.version()['tombstones'])
+
     def test_save_reuses_previous_payload_after_verifying_it(self):
         self.okay('fetch');(self.files/'a.txt').write_bytes(b'edited');self.okay('save');first=self.version();self.okay('save');second=self.version()
         a=lambda v:next(r for r in v['files'] if r['path'].endswith('/a.txt'))
@@ -149,7 +162,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(m.scan(self.root/'Files')[0],{})
     def test_long_unicode_path_fetch_save_release(self):
         name='/'.join(['Unicode-\u00e9-'+('x'*80)]*3)+'/document.txt';self.add_source(name,b'long path fixture');self.publish()
-        self.okay('fetch');path=self.files/name;self.assertGreater(len(str(path)),260);self.assertEqual(path.read_bytes(),b'long path fixture')
+        self.okay('fetch');path=Path(m.fs(self.files/name));self.assertGreater(len(str(path)),260);self.assertEqual(path.read_bytes(),b'long path fixture')
         self.okay('save');self.okay('release','--confirm','sample');self.assertFalse(path.exists())
     def test_interrupted_after_head_commit_recovers_exact_own_save(self):
         self.okay('fetch');(self.files/'a.txt').write_bytes(b'changed');original=m.Client.save_state

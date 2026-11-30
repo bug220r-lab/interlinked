@@ -106,6 +106,7 @@ def normalized_record(value):
     out.setdefault('metadata', {})
     need(isinstance(out['metadata'], dict) and len(canonical(out['metadata'])) <= 128 * 1024, 'Invalid history metadata.')
     out['metadata'] = dict(out['metadata'])
+    out['metadata'].pop('verifiedLegacyPageRevision', None)  # Only the store may attest an old revision.
     inherited = out['metadata'].get('restricted_source_ids', [])
     declared = value.get('restricted_source_ids', [])
     need(all(isinstance(ids, list) and len(ids) <= 10000 and all(isinstance(key, str) and HEX.fullmatch(key) for key in ids)
@@ -143,6 +144,7 @@ class HistoryStore:
         self.lock = threading.RLock()
         self._writer_locks = {name: threading.RLock() for name in ('state', 'build', 'export', 'sync')}
         self._verified_views = {}
+        self._verified_export_files = {}
         self.root.mkdir(parents=True, exist_ok=True)
         _config.ordinary(self.root)
         owner = self.root / 'OWNER.json'
@@ -301,6 +303,27 @@ class HistoryStore:
             CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(id UNINDEXED,revision UNINDEXED,title,text);
         ''')
 
+    @staticmethod
+    def _same_legacy_intake(previous, receipt):
+        if not previous or previous[1].get('coverage', {}).get('adapterVersion') != 'chatgpt-export-v1.0':
+            return False
+
+        def inventory(value):
+            if (not isinstance(value, dict) or value.get('format') != 'interlinked-history-intake-v1'
+                    or value.get('complete') is not True or not isinstance(value.get('entries'), list)
+                    or not value['entries'] or not HEX.fullmatch(str(value.get('manifestSha256', '')))):
+                return None
+            entries = {}
+            for entry in value['entries']:
+                if (not isinstance(entry, dict) or not isinstance(entry.get('path'), str) or entry['path'] in entries
+                        or not HEX.fullmatch(str(entry.get('sha256', '')))):
+                    return None
+                entries[entry['path']] = entry['sha256']
+            return value['manifestSha256'], entries
+
+        old = inventory(previous[1].get('receipt'))
+        return old is not None and old == inventory(receipt)
+
     def _vector_donor(self, proof, identity, cancel=None):
         """Explicit immutable vector donor; never a record-retention/activation base.
 
@@ -373,6 +396,7 @@ class HistoryStore:
             try:
                 self._schema(db)
                 db.execute('UPDATE heads SET seen=0')
+                same_legacy_intake = self._same_legacy_intake(previous, receipt)
                 count, seen, inputs = 0, {}, hashlib.sha256()
                 for raw in records:
                     cancelled(cancel)
@@ -386,10 +410,25 @@ class HistoryStore:
                         need(prior['text'] == record['text'], 'A source revision was reused for different content.')
                     # A restricted source must never regain automatic memory eligibility
                     # merely because a later export omits its restriction metadata.
-                    restricted = db.execute('SELECT 1 FROM records WHERE id=? AND memory_allowed=0 LIMIT 1', (key,)).fetchone()
+                    legacy_revision = raw.get('legacy_page_revision')
+                    if (same_legacy_intake and record['kind'] == 'page' and record['memory_allowed']
+                            and isinstance(legacy_revision, str) and HEX.fullmatch(legacy_revision)):
+                        legacy = db.execute('SELECT kind,metadata FROM records WHERE id=? AND revision=? AND memory_allowed=0',
+                                            (key, legacy_revision)).fetchone()
+                        if legacy and legacy['kind'] == 'page':
+                            expected = {k: record['metadata'].get(k) for k in ('path', 'pageId', 'sequence', 'revision', 'checkpointId')}
+                            if json.loads(legacy['metadata']) == dict(expected, restricted_source_ids=[]):
+                                # Retain the original row's false bit. A revision-specific
+                                # attestation exempts just the verified v1.0 default.
+                                expected.update(restricted_source_ids=[], verifiedLegacyPageRevision=legacy_revision)
+                                db.execute('UPDATE records SET metadata=? WHERE id=? AND revision=?',
+                                           (canonical(expected).decode(), key, legacy_revision))
+                    restricted = db.execute('''SELECT 1 FROM records WHERE id=? AND memory_allowed=0
+                        AND (kind!='page' OR coalesce(json_extract(metadata,'$.verifiedLegacyPageRevision'),'')!=revision
+                             OR json_array_length(metadata,'$.restricted_source_ids')>0) LIMIT 1''', (key,)).fetchone()
                     record['memory_allowed'] = record['memory_allowed'] and not bool(restricted)
                     policies = set(record['metadata']['restricted_source_ids'])
-                    if policies:
+                    if policies and record['kind'] != 'page':
                         policies.update(hashlib.sha256(('asset:' + value).encode('utf-8')).hexdigest()
                                         for scope, value in self._lineage(record) if scope == 'asset')
                     if record['metadata'].get('doNotRemember') or record['metadata'].get('do_not_remember') or record['kind'].lower().startswith('group'):
@@ -408,7 +447,7 @@ class HistoryStore:
                 policy_rows = db.execute('SELECT id,revision,kind,memory_allowed,metadata FROM records').fetchall()
                 for row in policy_rows:
                     record = self._row(row)
-                    if policies.intersection(self._restriction_lineage(record)):
+                    if record['kind'] != 'page' and policies.intersection(self._restriction_lineage(record)):
                         policies.update(hashlib.sha256(('asset:' + value).encode('utf-8')).hexdigest()
                                         for scope, value in self._lineage(record) if scope == 'asset')
                 db.executemany('INSERT OR IGNORE INTO restrictions VALUES(?)', [(policy,) for policy in policies])
@@ -1398,25 +1437,31 @@ class HistoryStore:
                     need(cached.get('snapshotId') == snapshot_id and hashlib.sha256(canonical(unsigned)).hexdigest() == snapshot_id,
                          'Retained snapshot manifest differs.')
                     return cached
-            stage = self.root / 'exports' / ('.' + uuid.uuid4().hex)
-            stage.mkdir()
-            for name in ('index.sqlite3', 'generation.json', 'vectors.npy'):
-                if (path / name).exists():
-                    _config.ordinary(path / name)
-                    shutil.copyfile(path / name, stage / name)
-            json_write(stage / 'controls.json', controls)
-            files = [dict(path=file.name, bytes=file.stat().st_size, sha256=file_hash(file)) for file in sorted(stage.iterdir())]
+            path, info = self._view_generation(info['generationId'])
+            hashes = {'index.sqlite3': info['indexSha256'], 'generation.json': file_hash(path / 'generation.json')}
+            if info.get('semantic'):
+                hashes['vectors.npy'] = info['vectorsSha256']
+            files = [dict(path='controls.json', bytes=len(canonical(controls)), sha256=policy_revision)]
+            files.extend(dict(path=name, bytes=_config.ordinary(path / name).stat().st_size, sha256=digest)
+                         for name, digest in sorted(hashes.items()))
             manifest = dict(format=SNAPSHOT, generationId=info['generationId'], createdAt=info['createdAt'], files=files)
             manifest['snapshotId'] = hashlib.sha256(canonical(manifest)).hexdigest()
-            json_write(stage / 'MANIFEST.json', manifest)
             target = self.root / 'exports' / manifest['snapshotId']
             if target.exists():
                 need(json_read(target / 'MANIFEST.json') == manifest, 'Retained snapshot identity differs.')
-                for file in stage.iterdir():
-                    _config.ordinary(file).unlink()
-                stage.rmdir()
             else:
-                os.replace(stage, target)
+                stage = self.root / 'exports' / ('.' + uuid.uuid4().hex)
+                stage.mkdir()
+                try:
+                    json_write(stage / 'controls.json', controls)
+                    json_write(stage / 'generation-ref.json', info['generationId'])
+                    json_write(stage / 'MANIFEST.json', manifest)
+                    os.replace(stage, target)
+                finally:
+                    if stage.exists():
+                        for file in stage.iterdir():
+                            _config.ordinary(file).unlink()
+                        stage.rmdir()
             json_write(cache_path, dict(key=cache_key, snapshotId=manifest['snapshotId']))
             return manifest
 
@@ -1426,9 +1471,30 @@ class HistoryStore:
              'Invalid history snapshot chunk.')
         root = _config.ordinary(self.root / 'exports' / snapshot_id)
         manifest = json_read(root / 'MANIFEST.json')
+        unsigned = dict(manifest)
+        need(unsigned.pop('snapshotId', None) == snapshot_id and hashlib.sha256(canonical(unsigned)).hexdigest() == snapshot_id,
+             'Retained snapshot manifest differs.')
         row = next((row for row in manifest['files'] if row['path'] == path), None)
         need(row is not None and offset <= row['bytes'], 'Snapshot chunk is outside the manifest.')
+        # Older self-contained exports store every payload beside the manifest.
+        export_key = None
+        if path != 'controls.json' and (root / 'generation-ref.json').exists():
+            generation_id = json_read(root / 'generation-ref.json')
+            need(isinstance(generation_id, str) and GEN.fullmatch(generation_id) and generation_id == manifest['generationId'],
+                 'Snapshot generation reference differs.')
+            root = _config.ordinary(self.root / 'generations' / generation_id)
+            export_key = (generation_id, path)
         with open(_config.ordinary(root / path), 'rb') as stream:
+            if export_key is not None:
+                state = os.fstat(stream.fileno())
+                signature = (state.st_dev, state.st_ino, state.st_size, state.st_mtime_ns, state.st_ctime_ns, row['sha256'])
+                need(state.st_size == row['bytes'], 'Snapshot generation payload size differs.')
+                if self._verified_export_files.get(export_key) != signature:
+                    digest = hashlib.sha256()
+                    for block in iter(lambda: stream.read(1024 * 1024), b''):
+                        digest.update(block)
+                    need(digest.hexdigest() == row['sha256'], 'Snapshot generation payload differs from the retained manifest.')
+                    self._verified_export_files[export_key] = signature
             stream.seek(offset)
             return stream.read(min(length, row['bytes'] - offset))
 

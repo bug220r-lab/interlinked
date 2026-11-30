@@ -23,7 +23,8 @@ ROOTS = ('OneDrive/Documents', 'OneDrive/Pictures', 'OneDrive/Desktop', 'Downloa
          'OneDrive - The University of Akron/The Rialto Theatre',
          'AppData/Roaming/MAGIX/Videodeluxe27_plus_steam')
 PREFIX = 'Drive_C/Users/jlewi/'
-ENGINE_SHA = '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d'
+ENGINE_HASHES = ('aea4ed5f994ba4a01d3d21c3d925fe052f2486dc5842a6e20f811ba75aecd19c',
+                 '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d')
 BAD = 0x400 | 0x1000 | 0x40000 | 0x400000
 SIDECARS = {'.hdp', '.h0', '.h1', '.h2', '.h3', '.sfk', '.sfl', '.mxi', '.mvi', '.mxm'}
 PROJECTS = {'.mvp', '.mv_', '.mvd'}
@@ -148,7 +149,7 @@ def main():
     names=['MAGIX-media-audit.json','MAGIX-media-audit-summary.json','MAGIX-media-audit-gui.json','MAGIX-media-audit.html']
     if any((out/name).exists() for name in names):raise RuntimeError('Refuse to overwrite an audit report')
     raw=args.engine.read_bytes()
-    if digest(raw)!=ENGINE_SHA:raise RuntimeError('Reviewed reader engine differs')
+    if digest(raw) not in ENGINE_HASHES:raise RuntimeError('Reviewed reader engine differs')
     spec=importlib.util.spec_from_file_location('audit_reader_engine',args.engine);engine=importlib.util.module_from_spec(spec);spec.loader.exec_module(engine)
     provenance={}
     def read(name,path):

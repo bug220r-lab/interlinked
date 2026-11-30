@@ -49,7 +49,7 @@ def _load_dependencies():
 
 _load_dependencies()
 FORMAT = 'interlinked-history-intake-v1'
-ADAPTER_VERSION = 'chatgpt-export-v1.0'
+ADAPTER_VERSION = 'chatgpt-export-v1.1'
 MANIFEST = 'export_manifest.json'
 MAX_METADATA = 64 * 1024 * 1024
 MAX_RECORD = 64 * 1024 * 1024
@@ -463,6 +463,61 @@ def _references(value):
         yield from FILE_ID.findall(value)
 
 
+def _linked_pages(value):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key in ('page_id', 'pageId', 'page_ids', 'pageIds'):
+                ids = child if isinstance(child, list) else [child]
+                yield from (pid for pid in ids if isinstance(pid, str))
+            else:
+                yield from _linked_pages(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _linked_pages(child)
+
+
+def _page_policy(value, pid, reverse_links, known_chats, private_chats, known_assets, associations, restrictions):
+    head, projection = value.get('head') or {}, value['projection']
+    chats, assets = set(reverse_links[pid]), set(_references(projection.get('materialized_search_text', '')))
+    scopes = {'conversationid': chats, 'assetid': assets, 'fileid': assets, 'attachmentid': assets}
+    private, understood = False, True
+    for fields, ordinary in ((value, {'includes_current_sequence', 'head', 'projection'}),
+                             (head, {'page_id', 'current_sequence', 'revision', 'checkpoint_id'}),
+                             (projection, {'page_id', 'title', 'materialized_search_text', 'updated_at', 'projection_through_sequence'})):
+        for key, item in fields.items():
+            if key in ordinary:
+                if key not in ('head', 'projection') and isinstance(item, (dict, list)):
+                    understood = False
+                continue
+            name = key.replace('_', '').lower()
+            if name in ('isdonotremember', 'donotremember'):
+                if item is not False:
+                    private = True
+            elif name.removesuffix('s') in scopes:
+                ids = item if isinstance(item, list) else [item]
+                if all(isinstance(i, str) and 0 < len(i) <= 500 for i in ids):
+                    scopes[name.removesuffix('s')].update(ids)
+                else:
+                    understood = False
+            elif name in ('groupid', 'groupids', 'groupchatid', 'groupchatids'):
+                private = True
+            else:
+                # Unknown projection/provenance formats remain searchable.
+                understood = False
+    for fid in assets:
+        if not associations[fid]:
+            understood = False
+        chats.update(associations[fid])
+    reasons = {_hash('conversation:' + cid) for cid in chats & private_chats}
+    reasons.update(_hash(cid) for cid in chats if cid.startswith('group:'))
+    for fid in assets:
+        reasons.update(restrictions[fid])
+    identified = (head.get('page_id') == projection.get('page_id') == pid and
+                  type(head.get('current_sequence')) is int and type(projection.get('projection_through_sequence')) is int)
+    eligible = identified and understood and not private and not reasons and chats <= known_chats and assets <= known_assets
+    return eligible, dict(conversationIds=sorted(chats), assetIds=sorted(assets), pageDoNotRemember=private), reasons
+
+
 class _HTML(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -818,7 +873,7 @@ def iter_records(stage_root, coverage, cancel=None):
     logical = manifest['logical_files'].get('conversations.json', {})
     shards = logical.get('files', [])
     restrictions, associations = defaultdict(set), defaultdict(set)
-    seen_conversations = set()
+    seen_conversations, private_conversations, page_links = set(), set(), defaultdict(set)
     for shard in shards:
         for conversation in _iter_array(root.joinpath(*safe_relative(shard).parts)):
             _check(cancel)
@@ -837,6 +892,11 @@ def iter_records(stage_root, coverage, cancel=None):
                     node_id = mapping[node_id].get('parent')
                 completed.update(chain)
             restricted = conversation.get('is_do_not_remember') is True
+            if any(conversation.get(key, False) is not False
+                   for key in ('is_do_not_remember', 'do_not_remember', 'doNotRemember')):
+                private_conversations.add(cid)
+            for pid in _linked_pages(conversation):
+                page_links[pid].add(cid)
             restriction = _hash('conversation:' + cid)
             _count(coverage, 'conversations'); _count(coverage, 'mapping_nodes', len(mapping))
             if restricted:
@@ -879,6 +939,8 @@ def iter_records(stage_root, coverage, cancel=None):
             _count(coverage, 'group_chats')
             gid = str(group.get('id', ''))
             _need(gid, 'Group chat has no identity.')
+            for pid in _linked_pages(group):
+                page_links[pid].add('group:' + gid)
             for index, message in enumerate(group.get('messages', [])):
                 _check(cancel); _count(coverage, 'group_messages')
                 mid = str(message.get('id') or index)
@@ -920,6 +982,7 @@ def iter_records(stage_root, coverage, cancel=None):
                           not restrictions[fid], dict(meta, **location), restrictions[fid])
         _count(coverage, 'attachment_segments', count)
         _count(coverage, 'attachments_with_text', bool(count))
+    known_assets = {Path(name).stem for name in available if name.lower().endswith('.dat')}
     for rel in available:
         _check(cancel)
         path = root.joinpath(*safe_relative(rel).parts)
@@ -936,8 +999,14 @@ def iter_records(stage_root, coverage, cancel=None):
                 _count(coverage, 'pages_with_text')
                 pid = str(projection.get('page_id') or head.get('page_id') or '')
                 _need(pid, 'Page projection has no identity.')
-                yield _record('page:' + pid, 'page', projection.get('title'), text, projection.get('updated_at'), False,
-                              dict(path=rel, pageId=pid, sequence=head.get('current_sequence'), revision=head.get('revision'), checkpointId=head.get('checkpoint_id')))
+                legacy = dict(path=rel, pageId=pid, sequence=head.get('current_sequence'), revision=head.get('revision'), checkpointId=head.get('checkpoint_id'))
+                args = ('page:' + pid, 'page', projection.get('title'), text, projection.get('updated_at'))
+                allowed, lineage, reasons = _page_policy(value, pid, page_links, seen_conversations, private_conversations,
+                                                        known_assets, associations, restrictions)
+                record = _record(*args, allowed, dict(legacy, **lineage), reasons)
+                if allowed:
+                    record['legacy_page_revision'] = _record(*args, False, legacy)['revision']
+                yield record
         elif rel.startswith('sites/'):
             if path.suffix == '.bundle':
                 for part, text, location in _git_bundle(path, coverage, cancel):

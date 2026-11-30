@@ -277,6 +277,7 @@ namespace InterlinkedDesktop
         private Process service;
         private string origin, token;
         private bool allowClose, askingQuit, serviceEnded, ready, smokeRunning;
+        private bool closeRequestedDuringStartup;
         private string startupError;
         private int blockedNavigation, auditWindows, completedDownloads, focusCount;
         private int activationRequests;
@@ -356,8 +357,10 @@ namespace InterlinkedDesktop
                 service.Start();
                 Task stderr = DrainErrors();
                 Task<string> first = service.StandardOutput.ReadLineAsync();
-                if (await Task.WhenAny(first, Task.Delay(30000)) != first) throw new InvalidOperationException("The local service did not become ready. It has not been terminated.");
+                if (await Task.WhenAny(first, Task.Delay(30000)) != first && !closeRequestedDuringStartup && !IsDisposed && !Disposing)
+                    status.Text = "The local service is taking longer to start. INTERLINKED is still waiting.";
                 string line = await first;
+                if (IsDisposed || Disposing) return;
                 if (line == null) { await stderr; throw new InvalidOperationException(startupError ?? "The local service could not start."); }
                 var hello = json.Deserialize<Dictionary<string, object>>(line);
                 if (Convert.ToString(hello["format"]) != "interlinked-desktop-startup-v1") throw new InvalidOperationException("Unexpected service startup response.");
@@ -370,11 +373,19 @@ namespace InterlinkedDesktop
                     Api, ActivateWindow, () => Quit(true));
                 masterTray.Start();
                 DrainOutput();
+                if (closeRequestedDuringStartup)
+                {
+                    closeRequestedDuringStartup = false;
+                    if (masterTray.BackgroundEnabled && !options.Smoke) Hide();
+                    else if (await Quit(true)) return;
+                    if (IsDisposed || Disposing || serviceEnded) return;
+                }
                 profilePath = options.Demo ? options.DemoState + "-webview2" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"INTERLINKED\WebView2\" + profileKey);
                 await CreateView(uri);
             }
             catch (Exception e)
             {
+                if (IsDisposed || Disposing) return;
                 ExitCode = 2;
                 string message = e is WebView2RuntimeNotFoundException ? "Microsoft WebView2 Runtime is required. Install the Evergreen Runtime from Microsoft's WebView2 download page, then reopen INTERLINKED." : e.Message;
                 ShowFailure(message);
@@ -620,7 +631,7 @@ namespace InterlinkedDesktop
             StopAiVoice();
             if (!ready && !allowClose)
             {
-                if (options.Smoke && ExitCode != 0) { allowClose = true; Close(); }
+                if (closeRequestedDuringStartup || (options.Smoke && ExitCode != 0)) { allowClose = true; Close(); }
                 return;
             }
             if (service.ExitCode != 0)
@@ -639,7 +650,12 @@ namespace InterlinkedDesktop
             e.Cancel = true;
             if (masterTray != null && masterTray.BackgroundEnabled && !askingQuit && !options.Smoke) { Hide(); return; }
             if (askingQuit) return;
-            if (origin == null) { MessageBox.Show(this, "INTERLINKED is still starting. Wait for startup to complete; the service has not been terminated.", "INTERLINKED"); return; }
+            if (origin == null)
+            {
+                closeRequestedDuringStartup = true;
+                status.Text = "INTERLINKED will finish starting, then handle your close request.";
+                return;
+            }
             await Quit(true);
         }
         private async Task<HttpResponseMessage> Api(string path, object body)

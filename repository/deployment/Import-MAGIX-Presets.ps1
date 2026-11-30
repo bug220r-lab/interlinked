@@ -10,7 +10,7 @@ $expectedSid = 'S-1-5-21-1655665044-1352998972-69516628-1001'
 $python = 'C:\Users\Jude\Documents\MSI-Project-Library\Project-Library-Client\Runtime\python.exe'
 $importer = Join-Path $PSScriptRoot 'import_magix_presets.py'
 # Filled from the reviewed source at package sealing; never accepts a manifest-provided executable.
-$expectedImporterSha = 'd1714a746432d560c9732633fa8ba042fc94f9634210e98b896872ec8085ef44'
+$expectedImporterSha = '1ced7249ee6fb3ba8b5973423e853459cdea8f42308e50a94372da1abd680709'
 $clientRoot = Split-Path (Split-Path $python -Parent) -Parent
 $runtimePins = @{
     'Runtime\LICENSE.txt' = '886a0ead2d89030ee62dbff52b04e47ab91998341295bb9c56fb952b4e081c7a'
@@ -58,7 +58,7 @@ $runtimePins = @{
     'Runtime\DLLs\tk86t.dll' = 'cd2f60075064dfc2e65c88b239a970cb4bd07cb3eec7cc26fb1bf978d4356b08'
     'Runtime\DLLs\unicodedata.pyd' = '06c8c710869f7ab725f1e47dd2b7d6578fa865eab97aa1210a423380f2cc4c74'
     'Runtime\DLLs\winsound.pyd' = '50b20a35d02901c2519d45a12cf67e322e7506ba2bd2e95345e91304fff0e51c'
-    'project_library.py' = '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d'
+    'project_library.py' = @('aea4ed5f994ba4a01d3d21c3d925fe052f2486dc5842a6e20f811ba75aecd19c', '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d')
 }
 $heldFiles = New-Object 'System.Collections.Generic.List[System.IDisposable]'
 try {
@@ -92,7 +92,7 @@ try {
         $heldFiles.Add($stream)
         $hash = [Security.Cryptography.SHA256]::Create()
         try { $actual = ([BitConverter]::ToString($hash.ComputeHash($stream))).Replace('-','').ToLowerInvariant() } finally { $hash.Dispose() }
-        if ($actual -ne $entry.Value) { throw "Sealed runtime/client hash mismatch: $($entry.Key)" }
+        if ($actual -cnotin @($entry.Value)) { throw "Sealed runtime/client hash mismatch: $($entry.Key)" }
     }
     foreach ($path in @($python,$importer)) {
         $cursor = $path

@@ -432,6 +432,7 @@ class Client:
                 need(record.get('sha256') in (None,expected),'Remote source differs from expected snapshot')
                 need(regular(target).st_size==length and file_digest(target)==expected,'Existing local file differs; preserving local edits: '+record['path'])
             else:
+                need(self.state['status']=='FETCHING','Local file disappeared during verification; preserving the deletion.')
                 part,pointer=self.partial_paths(record)
                 meta={'path':record['path'],'ref':record['ref'],'identity':before,'length':length,'expectedSha256':record.get('sha256')}
                 if exists(pointer):
@@ -485,12 +486,20 @@ class Client:
                 if state is None:
                     state=dict(format='project-library-cache-v1',**self.identity(pid),status='FETCHING',baselineHead=head,savedHead=head,files=version['files'] if version else self.initial_records(),originals=version['originals'] if version else [],directories=version.get('directories',[]) if version else [],startedUnixTime=time.time())
                     self.save_state(state)
+                # Once READY, a missing tracked path is a local deletion. Only a
+                # new or interrupted fetch owns creation of missing workspace files.
+                need(state['status'] in ('FETCHING','READY'),'Finish the interrupted release before fetching.')
+                if state['status']=='READY':
+                    for record in state['files']:
+                        need(exists(join(self.root/'Files',record['path'])),
+                             'Tracked file was deleted locally; save the working copy before fetching: '+record['path'])
                 remaining=self.fetch_remaining(state['files'])
                 free=space(self.root,remaining);self.progress.tick('Fetch preview',f"{len(state['files']):,} files; {remaining:,} bytes estimated; {free:,} bytes free",force=True)
                 for i,record in enumerate(state['files']):
                     state['files'][i]=self.copy_fetch(record)
                     if (i+1)%25==0:self.save_state(state)
-                for path in state.get('directories',[]):mkdir(join(self.root/'Files',path))
+                if state['status']=='FETCHING':
+                    for path in state.get('directories',[]):mkdir(join(self.root/'Files',path))
                 if head is None:state['originals']=[dict(r) for r in state['files']]
                 self.validate_originals(state['originals']);need(self.read_head()==head,'Remote HEAD changed during fetch; cache preserved for review')
                 state['status']='READY';state['completedUnixTime']=time.time();self.save_state(state);self.event('FETCH_VERIFIED',head=head,files=len(state['files']))

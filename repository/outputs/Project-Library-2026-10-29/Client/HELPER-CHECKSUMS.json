@@ -1,7 +1,7 @@
 {
   "format": "project-library-client-checksums-v1",
-  "createdUtc": "2026-10-29T19:45:31.119062+00:00",
-  "engineSha256": "3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d",
+  "createdUtc": "2026-11-30T19:30:19.155044+00:00",
+  "engineSha256": "aea4ed5f994ba4a01d3d21c3d925fe052f2486dc5842a6e20f811ba75aecd19c",
   "exclusions": [
     {
       "path": "Settings.json",
@@ -34,8 +34,8 @@
     },
     {
       "path": "project_library.py",
-      "bytes": 42875,
-      "sha256": "3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d"
+      "bytes": 43624,
+      "sha256": "aea4ed5f994ba4a01d3d21c3d925fe052f2486dc5842a6e20f811ba75aecd19c"
     },
     {
       "path": "README.txt",
