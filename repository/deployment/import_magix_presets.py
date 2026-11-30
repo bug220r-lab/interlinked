@@ -22,7 +22,8 @@ HOST = 'THIS-MACHINE'
 SID = 'S-1-5-21-1655665044-1352998972-69516628-1001'
 VERSION = '20.0.1.80'
 KIT = Path(r'C:\Users\Jude\Documents\MSI-Project-Library\Project-Library-Client')
-ENGINE_SHA = '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d'
+ENGINE_HASHES = ('aea4ed5f994ba4a01d3d21c3d925fe052f2486dc5842a6e20f811ba75aecd19c',
+                 '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d')
 APP = Path(r'C:\Program Files (x86)\Steam\steamapps\common\MAGIX\Video deluxe 2021 Plus Steam Edition')
 ROOTS = {'steam_content': APP / '_Content',
          'roaming_preset': Path(r'C:\Users\Jude\AppData\Roaming\MAGIX\Videodeluxe27_plus_steam'),
@@ -43,7 +44,7 @@ def load_engine(path):
         attrs = getattr(os.lstat(item), 'st_file_attributes', 0)
         need(not attrs & (0x400|0x1000|0x40000|0x400000), 'Unsafe client dependency path')
     raw = path.read_bytes()
-    need(hashlib.sha256(raw).hexdigest() == ENGINE_SHA, 'Sealed client dependency hash mismatch')
+    need(hashlib.sha256(raw).hexdigest() in ENGINE_HASHES, 'Sealed client dependency hash mismatch')
     module = types.ModuleType('preset_native_client'); module.__file__ = str(path)
     exec(compile(raw, str(path), 'exec'), module.__dict__)
     return module

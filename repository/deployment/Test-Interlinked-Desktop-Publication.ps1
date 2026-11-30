@@ -168,6 +168,23 @@ foreach($baseline in @('v6','v7')){
 $f=Fixture;$before=Digest (Join-Path $f.Context.Kit 'INTERLINKED.cmd');$result=Invoke $f
 Check ($result.status -ceq 'PREFLIGHT_PASSED') 'Dry-run preflight passes isolated valid package'
 Check ((Digest (Join-Path $f.Context.Kit 'INTERLINKED.cmd')) -ceq $before -and -not(Test-Path (Join-Path $f.Context.Kit 'INTERLINKED-Desktop'))) 'Dry-run writes no installed app bytes'
+# Both generations require a matched launcher, base and sealed helper.
+$f=Fixture
+$client=Join-Path $f.Context.Kit 'Project-Library-Client'
+$sealPath=Join-Path $client 'HELPER-CHECKSUMS.json'
+$originalSeal=[IO.File]::ReadAllBytes($sealPath)
+Put $sealPath ((Get-Content -LiteralPath $sealPath -Raw).TrimEnd()+" ")
+$alternateSeal=Digest $sealPath
+$basePath=Join-Path $f.Context.Kit 'magix_workspace.py'
+Put $basePath 'corrected fixture launcher base'
+$alternateBase=Digest $basePath
+$f.Context | Add-Member -NotePropertyName FetchBaseline -NotePropertyValue @{
+ ClientSealSha256=$alternateSeal;BaseSha256=$alternateBase;LauncherSha256=$f.Context.Pins['magix_projects.py']}
+Check ((Invoke $f).status -ceq 'PREFLIGHT_PASSED') 'The corrected Fetch client and its pinned dependencies pass preflight'
+[IO.File]::WriteAllBytes($sealPath,$originalSeal)
+Reject {Invoke $f} 'Mixing the original client seal with a corrected launcher base is refused'
+Put $basePath 'pinned magix_workspace.py'
+Check ((Invoke $f).status -ceq 'PREFLIGHT_PASSED') 'The original Fetch client remains a valid complete generation'
 foreach($lock in @('INTERLINKED-GUI-State/.gui-instance.lock','MAGIX-Workspace-State/.workflow.lock')){
  $f=Fixture;$handle=[IO.File]::Open((Join-Path $f.Context.Kit $lock),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
  try{Reject {Invoke $f -Apply} ('Held session lock prevents publication: '+$lock)}finally{$handle.Dispose()}

@@ -27,7 +27,7 @@ ID=re.compile(r'^[a-f0-9]{32}$')
 PREFIX='Drive_C/Users/jlewi/'
 MEDIA_ROOTS=('OneDrive/Documents','Downloads','OneDrive/Desktop','OneDrive/Pictures')
 MAX_MANIFEST=1024*1024
-CLIENT_SEAL_SHA='362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc'
+CLIENT_SEAL_SHA='117fae5878f268778f32cda9ff4cbab2641ed6b8f06d2b9ee9cfd42fa810dfb6'
 
 def need(value,message):
     if not value:raise ValueError(message)
@@ -86,12 +86,12 @@ def _runtime_reader(path):
         if handle is not None:k.CloseHandle(handle)
 
 @contextmanager
-def _sealed_reads(root,seal_sha256,count):
+def _sealed_reads(root,seal_sha256,count,legacy_sha256=None):
     """Prepare only the immutable accepted client set; never relax path guards."""
     root=ordinary(root)
     with ExitStack() as held:
         seal=held.enter_context(_runtime_reader(root/'HELPER-CHECKSUMS.json'));raw=seal.read(MAX_MANIFEST+1)
-        need(len(raw)<=MAX_MANIFEST and hashlib.sha256(raw).hexdigest()==seal_sha256,'Immutable client seal differs.')
+        need(len(raw)<=MAX_MANIFEST and hashlib.sha256(raw).hexdigest() in (seal_sha256,legacy_sha256),'Immutable client seal differs.')
         manifest=json.loads(raw.decode('utf-8-sig'))
         need(manifest.get('format')=='project-library-client-checksums-v1' and len(manifest.get('files',[]))==count,'Unexpected sealed client set.')
         names=set()
@@ -107,7 +107,7 @@ def _sealed_reads(root,seal_sha256,count):
 @contextmanager
 def sealed_client_reads(kit):
     """Retain verified ordinary runtime files through the unchanged launcher."""
-    with _sealed_reads(Path(kit)/'Project-Library-Client',CLIENT_SEAL_SHA,52):yield
+    with _sealed_reads(Path(kit)/'Project-Library-Client',CLIENT_SEAL_SHA,52,'362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc'):yield
 def read(path,limit=MAX_MANIFEST):
     with leaf(path).open('rb') as stream:raw=stream.read(limit+1)
     need(len(raw)<=limit,'Metadata exceeds its size limit.')

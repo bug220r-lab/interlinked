@@ -575,14 +575,43 @@ class Tests(unittest.TestCase):
 
     def test_snapshot_cache_reuses_immutable_payload_until_policy_changes(self):
         source = record('a', 'owl snapshot')
+        if np is not None:
+            self.store.embedder = Embedder()
         self.build([source])
         manifest = self.store.snapshot_manifest()
+        self.assertEqual('vectors.npy' in {row['path'] for row in manifest['files']}, np is not None)
         with mock.patch.object(h, 'file_hash', side_effect=AssertionError('Unchanged snapshots should not recopy or rehash payloads')):
             self.assertEqual(manifest, self.store.snapshot_manifest())
         self.store.assign_project(source['id'], 'A new project')
         changed = self.store.snapshot_manifest()
         self.assertNotEqual(manifest['snapshotId'], changed['snapshotId'])
         self.assertEqual(manifest['generationId'], changed['generationId'])
+        exports = self.store.root / 'exports'
+        self.assertFalse(list(exports.glob('*/index.sqlite3')))
+        self.assertFalse(list(exports.glob('*/vectors.npy')))
+        self.build([record('b', 'later generation')])
+        for snapshot in (manifest, changed):
+            for row in snapshot['files']:
+                payload = self.store.snapshot_read_chunk(snapshot['snapshotId'], row['path'], 0)
+                self.assertEqual(hashlib.sha256(payload).hexdigest(), row['sha256'])
+
+        # A pre-upgrade export is self-contained and still serves its own bytes.
+        archived = exports / manifest['snapshotId']
+        generation = self.store.root / 'generations' / manifest['generationId']
+        for row in manifest['files']:
+            if row['path'] != 'controls.json':
+                (archived / row['path']).write_bytes((generation / row['path']).read_bytes())
+        (archived / 'generation-ref.json').unlink()
+        self.assertEqual(self.store.snapshot_read_chunk(manifest['snapshotId'], 'index.sqlite3', 0, 16),
+                         b'SQLite format 3\x00')
+        with mock.patch.object(self.store, '_generation', side_effect=AssertionError('Chunks must not reparse the generation receipt')):
+            self.assertEqual(self.store.snapshot_read_chunk(changed['snapshotId'], 'index.sqlite3', 0, 16),
+                             b'SQLite format 3\x00')
+        index = generation / 'index.sqlite3'
+        with index.open('r+b') as stream:
+            stream.write(b'corrupted header')
+        with self.assertRaisesRegex(ValueError, 'payload differs'):
+            self.store.snapshot_read_chunk(changed['snapshotId'], 'index.sqlite3', 0, 16)
 
     def test_failed_and_cancelled_builds_preserve_active_generation(self):
         initial = self.build([record('one', 'owl initial')])

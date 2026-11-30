@@ -17,7 +17,7 @@ import sys
 import time
 import uuid
 
-BASE_SHA='c60fb2559a90a2301aa3d741c1d2e676e5ed90559fb40a63e27ef83d75f697aa'
+BASE_SHA='973753cc6e3104f49a31a8a627f17d1b0a8044b2c5a621d6c2726d4f11bf8643'
 INDEX_SHA='bccb71983d23a3baa88926aca4d14fe6ce95d003e46e1d3d696350e47b746a83'
 PROTOCOL='magix-multiple-projects-v1'
 PREFIX='Drive_C/Users/jlewi/'

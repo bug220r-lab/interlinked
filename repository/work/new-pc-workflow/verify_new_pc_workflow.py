@@ -23,8 +23,10 @@ import time
 import types
 import uuid
 
-ENGINE_SHA = '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d'
-CHECKSUMS_SHA = '362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc'
+ENGINE_SHA = 'aea4ed5f994ba4a01d3d21c3d925fe052f2486dc5842a6e20f811ba75aecd19c'
+CHECKSUMS_SHA = '117fae5878f268778f32cda9ff4cbab2641ed6b8f06d2b9ee9cfd42fa810dfb6'
+LEGACY_ENGINE_SHA = '3d66f560abee179b861867d9ebea6c64bff21ae240c88712db957496f5d1109d'
+LEGACY_CHECKSUMS_SHA = '362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc'
 PROJECT = 'new-pc-smoke'
 PREFIX = 'Drive_C/Connection-Test/'
 SOURCES = {
@@ -84,9 +86,10 @@ def write_json_new(path, value):
 def verified_client(client):
     client = plain(client, True)
     engine = plain(client/'project_library.py', False)
-    need(sha(engine.read_bytes()) == ENGINE_SHA, 'Shipped client engine differs from the reviewed version')
     manifest_path = client/'HELPER-CHECKSUMS.json'
-    need(sha(small(manifest_path)) == CHECKSUMS_SHA, 'Shipped client checksum manifest differs')
+    expected = {CHECKSUMS_SHA: ENGINE_SHA, LEGACY_CHECKSUMS_SHA: LEGACY_ENGINE_SHA}.get(sha(small(manifest_path)))
+    need(expected is not None, 'Shipped client checksum manifest differs')
+    need(sha(engine.read_bytes()) == expected, 'Shipped client engine differs from the reviewed version')
     manifest = read_json(manifest_path)
     need(manifest.get('format') == 'project-library-client-checksums-v1' and len(manifest['files']) == 52,
          'Unexpected client package manifest')
@@ -102,6 +105,7 @@ def verified_client(client):
     spec = importlib.util.spec_from_file_location('reviewed_verification_client', engine)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.reviewed_engine_sha256 = expected
     return module
 
 def validate_plan(plan):
@@ -148,7 +152,7 @@ def run(plan, client, kit, *, local_test_roots=None):
     try:
         engine = verified_client(client)
         report['clientFilesVerified'] = 52
-        report['clientEngineSha256'] = ENGINE_SHA
+        report['clientEngineSha256'] = engine.reviewed_engine_sha256
         plain(library, True); plain(returns, True)
         with engine.reader(library/'.library-access.lock'), engine.exclusive(returns/'.verification-run.lock'):
             for base in (library, returns):
@@ -263,7 +267,7 @@ def run(plan, client, kit, *, local_test_roots=None):
             command('release', 'RELEASED', 'release-refetched-version')
             need(not engine.scan(workspace)[0], 'Final release left unexpected files')
             check_sources()
-            need(sha(Path(client, 'project_library.py').read_bytes()) == ENGINE_SHA, 'Client engine changed')
+            need(sha(Path(client, 'project_library.py').read_bytes()) == engine.reviewed_engine_sha256, 'Client engine changed')
             report.update(status='PASS', sourceHashesUnchanged=True, savedVersionRefetchBytesVerified=True,
                           finalSyntheticWorkspaceEmpty=True, clientEngineUnchanged=True,
                           retainedSyntheticRemoteVersion=True)
