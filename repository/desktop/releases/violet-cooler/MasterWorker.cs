@@ -1177,6 +1177,41 @@ namespace InterlinkedMaster
             float outside=left?172:308;return new[]{direct[0],new PointF(outside,direct[0].Y),new PointF(outside,296),new PointF(left?210:270,296),VioletBackAnchor};
         }
         private void DrawWebProjectAssociations(Graphics g,List<WebCard> cards,double time){var drawn=new HashSet<string>();int projects=cards.FindAll(delegate(WebCard card){return card.Role=="PROJECT";}).Count;var focus=cards.Find(delegate(WebCard card){return card.Role=="FOCUS";});foreach(var card in cards){if(card.Role!="PROJECT"||!drawn.Add(card.GroupId))continue;bool selected=focus!=null&&focus.GroupId==card.GroupId;DrawWebElectric(g,ProjectHubRouteAvoiding(card,cards),WebBlue,time,card.Bounds.Top,WebMoving(card.Status),selected?3:projects>6?1.4f:1.8f,selected?1:projects>6?.36f:.56f);}}
+        private static readonly Rectangle WebPerformanceBounds = new Rectangle(177,152,126,136);
+        internal static readonly Rectangle WebAnimationTitleBounds = new Rectangle(175,285,130,15);
+
+        internal static string WebAnimationTitle(string id)
+        {
+            // Display names from the animation manifest, in the artwork's title case.
+            switch (id) {
+                case "new_thinking": return "Thinking";
+                case "new_reviewing": return "Reviewing";
+                case "new_success": return "Success";
+                case "new_finished": return "Finished";
+                case "new_listening": return "Listening";
+                case "new_speaking": return "Speaking";
+                case "new_reconnecting": return "Reconnecting";
+                case "new_resting": return "Resting";
+                case "new_greeting": return "Greeting";
+                case "new_concerned": return "Concerned";
+                case "legacy_neutral": return "Neutral";
+                case "legacy_failure": return "Failure";
+                case "legacy_waiting": return "Waiting";
+                case "legacy_working": return "Working";
+                default: return null;
+            }
+        }
+
+        private void DrawWebAnimationTitle(Graphics g,string animation)
+        {
+            string caption = WebAnimationTitle(animation);
+            if (caption == null) return;
+            Rectangle bounds = WebAnimationTitleBounds;
+            int width = Math.Min(bounds.Width,(int)Math.Ceiling(g.MeasureString(caption,webDenseName).Width)+4);
+            g.FillRectangle(Brushes.Black,bounds.X+(bounds.Width-width)/2,bounds.Y,width,bounds.Height);
+            Text(g,caption,webDenseName,White,bounds,StringAlignment.Center);
+        }
+
         private void DrawVioletWeb(Graphics g,Dictionary<string,object> state,Dictionary<string,object> config,double time)
         {
             WebBorder(g,new Rectangle(8,10,464,462),WebPurple,2);using(var heading=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))WebText(g,"THIS-MACHINE RUNS VIOLET",heading,WebHeadingColor(time),new RectangleF(24,18,385,28));
@@ -1185,7 +1220,9 @@ namespace InterlinkedMaster
             var saved=g.Save();g.SetClip(new Rectangle(10,48,460,320));DrawWebProjectAssociations(g,cards,time);DrawWebLinks(g,cards,scene,state,time);
             foreach(var model in modelCards)DrawWebElectric(g,WebModelHubRoute(model.Host),WebOrange,time,model.Host=="local"?0:1,WebMoving(model.Status));
             if(webDensity<2&&scene.Groups.Count>0){using(var counter=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))Text(g,WebWorkload(scene).ToString(CultureInfo.InvariantCulture),counter,White,new RectangleF(182,53,116,30),StringAlignment.Center);Text(g,"TASKS",webMeta,Dim,new RectangleF(182,79,116,13),StringAlignment.Center);}
-            DrawViolet(g,state,config,time,WebVioletTarget(config));foreach(var card in cards)if(!card.Badge)DrawWebCard(g,card,time);foreach(var card in cards)if(card.Badge)DrawWebCard(g,card,time);g.Restore(saved);
+            string animation = DrawViolet(g,state,config,time,WebVioletTarget(config),WebPerformanceBounds);
+            DrawWebAnimationTitle(g,animation);
+            foreach(var card in cards)if(!card.Badge)DrawWebCard(g,card,time);foreach(var card in cards)if(card.Badge)DrawWebCard(g,card,time);g.Restore(saved);
             saved=g.Save();g.SetClip(new Rectangle(10,48,460,322));foreach(var model in modelCards)DrawWebElectric(g,WebModelHostRoute(model.Host),WebOrange,time,model.Host=="local"?0:1,WebMoving(model.Status));g.Restore(saved);
             if(scene.Groups.Count==0){string label=scene.ActivityAvailable&&!scene.Partial?"NO ACTIVE WORK":"ACTIVITY UNAVAILABLE";Text(g,label,webMeta,Dim,new RectangleF(146,300,188,18),StringAlignment.Center);}
             DrawWebResources(g,state,time);
@@ -1258,23 +1295,25 @@ namespace InterlinkedMaster
             using(var brush=new SolidBrush(TemperatureTextColor))g.DrawString(label,temperatureLabel,brush,new PointF(left,rect.Top+10),StringFormat.GenericTypographic);
             using(var brush=new SolidBrush(value=="—"?Dim:Lilac))g.DrawString(value,temperatureValue,brush,new PointF(left+a+10,rect.Top+7),StringFormat.GenericTypographic);
         }
-        private void DrawViolet(Graphics g,Dictionary<string,object> state,Dictionary<string,object> config,double time,Rectangle target)
+        private string DrawViolet(Graphics g,Dictionary<string,object> state,Dictionary<string,object> config,double time,Rectangle target,Rectangle? performanceTarget=null)
         {
             if(Values.Text(config,"mode")=="live_mini"){
-                string reason;using(var capture=CaptureMini(config,out reason)){string next=capture==null?"unavailable":"live";if(next!=captureStatus){captureStatus=next;Emit("capture","status",next,"valid",capture!=null,"reason",reason,"message",reason);}if(capture!=null){g.DrawImage(capture,target);return;}}
-                Text(g,"MINI",small,Amber,new RectangleF(target.Left,target.Top+20,target.Width,20),StringAlignment.Center);Text(g,"UNAVAILABLE",small,Dim,new RectangleF(target.Left-10,target.Top+40,target.Width+20,20),StringAlignment.Center);return;
+                string reason;using(var capture=CaptureMini(config,out reason)){string next=capture==null?"unavailable":"live";if(next!=captureStatus){captureStatus=next;Emit("capture","status",next,"valid",capture!=null,"reason",reason,"message",reason);}if(capture!=null){g.DrawImage(capture,target);return null;}}
+                Text(g,"MINI",small,Amber,new RectangleF(target.Left,target.Top+20,target.Width,20),StringAlignment.Center);Text(g,"UNAVAILABLE",small,Dim,new RectangleF(target.Left-10,target.Top+40,target.Width+20,20),StringAlignment.Center);return null;
             }
             if(captureStatus!="dashboard"){captureStatus="dashboard";Emit("capture","status","dashboard","valid",false,"reason",null,"message",null);}
-            if(violetAnimations.Draw(g,state,time,target,connected&&Interlocked.Read(ref acknowledged)>0))return;
+            string displayedClip;
+            if(violetAnimations.Draw(g,state,time,target,connected&&Interlocked.Read(ref acknowledged)>0,performanceTarget??target,out displayedClip))return displayedClip;
             if(!animationFallbackReported){animationFallbackReported=true;Emit("animation","status","fallback","message","Embedded animation assets unavailable; using original Violet artwork.");}
             string path=Values.Text(config,"violetAtlasPath");if(path!=atlasPath){if(violetAtlas!=null){violetAtlas.Dispose();violetAtlas=null;}atlasPath=path;try {if(File.Exists(path)){using(var file=Image.FromFile(path)){if(file.Width==1536&&file.Height==2288)violetAtlas=new Bitmap(file);}}}catch{}}
-            if(violetAtlas==null){Border(g,new Rectangle(target.Left+15,target.Top+9,target.Width-30,target.Height-18),Purple);Text(g,"VIOLET",small,Lilac,new RectangleF(target.Left,target.Top+32,target.Width,25),StringAlignment.Center);return;}
+            if(violetAtlas==null){Border(g,new Rectangle(target.Left+15,target.Top+9,target.Width-30,target.Height-18),Purple);Text(g,"VIOLET",small,Lilac,new RectangleF(target.Left,target.Top+32,target.Width,25),StringAlignment.Center);return null;}
             var dot=Values.Obj(Values.Get(state,"violet"));bool dotReported=Values.Bool(dot,"connected")&&!Values.Bool(dot,"stale");string dotActivity=Values.Text(dot,"activity",Values.Text(dot,"status"));
             string overall=dotReported&&Waiting(dotActivity)?"waiting":dotReported&&(dotActivity=="working"||dotActivity=="running")?"working":"unknown";
             foreach(var project in Projects(state)){string status=ProjectState(project);if(status=="test_failed"){overall="failed";break;}if(status=="waiting"&&overall!="failed")overall="waiting";else if(status=="working"&&overall=="unknown")overall="working";}
             if(!SnapshotFresh(state))overall="unknown";
             int row=overall=="failed"?5:overall=="waiting"?6:overall=="working"?7:0,count=row==5?8:6,column=(int)(time*5)%count;
             g.DrawImage(violetAtlas,target,new Rectangle(column*192,row*208,192,208),GraphicsUnit.Pixel);
+            return null;
         }
 
         private void DrawVioletFocus(Graphics g,Dictionary<string,object> state,Dictionary<string,object> config,double time)
@@ -1743,9 +1782,13 @@ namespace InterlinkedMaster {
    if(refined==null)return false;
    refined.Draw(g,target,ticks);return true;
   }
-  internal bool Draw(Graphics g,Dictionary<string,object> state,double time,Rectangle target,bool delivered){
+  internal bool Draw(Graphics g,Dictionary<string,object> state,double time,Rectangle target,bool delivered,Rectangle performanceTarget,out string displayedClip){
+   displayedClip=null;
    var selected=selector.Select(state,DateTime.UtcNow,time,delivered);
-   if(clips.Draw(g,selected.Animation,selected.Tick(time),target))return true;
+   if(clips.Draw(g,selected.Animation,selected.Tick(time),performanceTarget)){
+    displayedClip=selected.Animation;
+    return true;
+   }
    if(!Ready())return false;if(!DrawRefined(g,selected.Animation,time*30,target))assets.Draw(g,selected.Animation,selected.Tick(time),target);return true;
   }
   internal bool DrawById(Graphics g,string id,int tick,Rectangle target){

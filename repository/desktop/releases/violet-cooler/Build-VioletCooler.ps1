@@ -26,7 +26,7 @@ $original = [IO.File]::ReadAllBytes((Join-Path $inputDir $name))
 $config = [IO.File]::ReadAllBytes((Join-Path $inputDir ($name + '.config')))
 if ((Digest $original) -cne '1c58b54eef7facb98784a9a43e5ef4364318d50caf83ba61d934d750ee1a2efd') { throw 'Unexpected Violet Cooler release executable.' }
 if ((Digest $config) -cne 'b6ff826d857bb05bbba0ed874a733429c0f78f41ac696cfed128fcbd33c5cd7b') { throw 'Unexpected release configuration.' }
-if ((Get-FileHash -LiteralPath $source).Hash -ine '8cf512de3bfd9da8df52a6098d81e6d45a7b2a31610dffe2ecbaae5babea71a0') { throw 'Unexpected release source file.' }
+if ((Get-FileHash -LiteralPath $source).Hash -ine 'b3bb3ccad4b70ea254e109f27e8f9ada4d91d6992fcf1f28b9e3fbb4e504d6fe') { throw 'Unexpected release source file.' }
 $resources = [ordered]@{
     'Interlinked.VioletBlender.v2.new_thinking.bgra.deflate' = '3f11d820f73bb6d52fddccca2837a2efbfb973e5127c8acd89ca3f863f28bb72'
     'Interlinked.VioletBlender.v2.new_reviewing.bgra.deflate' = 'ed12c6ee9bcd4b5e34979b6ad283f6a373b27e1e64f2bc55bef450c363615790'
