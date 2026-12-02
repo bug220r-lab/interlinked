@@ -1,10 +1,12 @@
 [CmdletBinding()]
 param(
-    [string]$CorePath = (Join-Path $PSScriptRoot 'StartupBinding.cs'),
-    [string]$UpgradePath = (Join-Path $PSScriptRoot 'VioletStartupUpgrade.cs'),
+    [string]$CorePath,
+    [string]$UpgradePath,
     [Parameter(Mandatory=$true)][string]$OutputDirectory
 )
 $ErrorActionPreference='Stop'
+if (-not $CorePath) { $CorePath = Join-Path $PSScriptRoot 'StartupBinding.cs' }
+if (-not $UpgradePath) { $UpgradePath = Join-Path $PSScriptRoot 'VioletStartupUpgrade.cs' }
 if ($PSVersionTable.PSEdition -ne 'Desktop' -or -not [Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell 5.1.' }
 $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run the fixture as a normal user.' }
