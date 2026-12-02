@@ -37,3 +37,7 @@ The test also reports whether the two executables have identical PE bytes after 
 ## Deployment
 
 This worker belongs to a compatible INTERLINKED installation. Production deployment uses the existing guarded publisher, desktop checksum manifest, and protected startup binding.
+
+## Automatic startup at sign-in
+
+Use the startup add-on to reconnect this worker and its live temperature display when the enrolled Windows user signs in. The guide covers first-time enrollment, upgrading an existing Quiet Orbit enrollment, and verifying an already-enabled installation. [Setup instructions](startup/README.md) · [Download the startup add-on](https://github.com/bug220r-lab/interlinked/releases/download/violet-cooler-worker-v1.1.0/violet-cooler-startup-1.1.0-windows-x64.zip)
