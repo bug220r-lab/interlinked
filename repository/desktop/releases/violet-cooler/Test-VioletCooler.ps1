@@ -24,7 +24,15 @@ $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.
 $runner = Join-Path $out 'VioletCoolerTests.exe'
 & $compiler /nologo /target:exe /platform:x64 /optimize+ /reference:System.Drawing.dll ('/out:' + $runner) (Join-Path $PSScriptRoot 'VioletCoolerTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'The native artwork checks did not compile.' }
-& $runner $released $rebuilt $RequireEquivalentImage.IsPresent.ToString()
+if ($RequireEquivalentImage -and (Get-FileHash -LiteralPath $rebuilt).Hash -ine '100bebb9cf991e5cd860b5a4324fe3a63a6852d564cd0a822e7f528dbc3e9127') {
+    throw 'Rebuilt worker differs from the deterministic published 1.2.0 image.'
+}
+& $runner $released $rebuilt
 if ($LASTEXITCODE -ne 0) { throw 'The native artwork checks failed.' }
 & $rebuilt --self-test (Join-Path $out 'native-smoke')
 if ($LASTEXITCODE -ne 0) { throw 'The rebuilt worker self-test failed.' }
+$fixture = Join-Path $out 'ModelObservationRendererTests.exe'
+& $compiler /nologo /target:exe /platform:x64 /optimize+ /main:InterlinkedMaster.ModelObservationRendererTests /reference:System.Drawing.dll /reference:System.Web.Extensions.dll ('/out:' + $fixture) (Join-Path $PSScriptRoot 'MasterWorker.cs') (Join-Path $PSScriptRoot 'tests/ModelObservationRendererTests.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Model observation fixtures did not compile.' }
+& $fixture
+if ($LASTEXITCODE -ne 0) { throw 'Model observation fixtures failed.' }

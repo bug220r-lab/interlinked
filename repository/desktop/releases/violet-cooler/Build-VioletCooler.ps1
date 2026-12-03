@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$ReleaseDirectory,
-    [Parameter(Mandatory=$true)][string]$OutputDirectory
+    [Parameter(Mandatory=$true)][string]$OutputDirectory,
+    [string]$PowerShell7
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -12,9 +13,10 @@ $name = 'INTERLINKED.Master.Worker.exe'
 $inputDir = (Resolve-Path -LiteralPath $ReleaseDirectory).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $source = Join-Path $PSScriptRoot 'MasterWorker.cs'
-$compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not $PowerShell7) { $PowerShell7 = (Get-Command pwsh.exe -CommandType Application -ErrorAction Stop).Source }
+$PowerShell7 = (Resolve-Path -LiteralPath $PowerShell7).Path
+$emitter = Join-Path $PSScriptRoot 'Compile-VioletWorker.ps1'
 if (Test-Path -LiteralPath $output) { throw 'Choose a new output directory.' }
-if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'The .NET Framework 4.x C# compiler is required.' }
 
 function Digest([byte[]]$bytes) {
     $algorithm = [Security.Cryptography.SHA256]::Create()
@@ -24,9 +26,13 @@ function Digest([byte[]]$bytes) {
 
 $original = [IO.File]::ReadAllBytes((Join-Path $inputDir $name))
 $config = [IO.File]::ReadAllBytes((Join-Path $inputDir ($name + '.config')))
-if ((Digest $original) -cne '1c58b54eef7facb98784a9a43e5ef4364318d50caf83ba61d934d750ee1a2efd') { throw 'Unexpected Violet Cooler release executable.' }
+$releaseHash = Digest $original
+$legacy = $releaseHash -ceq '1c58b54eef7facb98784a9a43e5ef4364318d50caf83ba61d934d750ee1a2efd'
+if (-not $legacy -and $releaseHash -cne '100bebb9cf991e5cd860b5a4324fe3a63a6852d564cd0a822e7f528dbc3e9127') { throw 'Use the verified Violet 1.1.0 or 1.2.0 release executable.' }
 if ((Digest $config) -cne 'b6ff826d857bb05bbba0ed874a733429c0f78f41ac696cfed128fcbd33c5cd7b') { throw 'Unexpected release configuration.' }
-if ((Get-FileHash -LiteralPath $source).Hash -ine 'b3bb3ccad4b70ea254e109f27e8f9ada4d91d6992fcf1f28b9e3fbb4e504d6fe') { throw 'Unexpected release source file.' }
+$sourceHash = 'f522d0db6b302079e4fc9130044f8c01db429f087ab255d60f9b147f6dd6ccd2'
+if ((Get-FileHash -LiteralPath $source).Hash -ine $sourceHash) { throw 'Unexpected release source file.' }
+if ((Get-FileHash -LiteralPath $emitter).Hash -ine '7d8e3a9c5a12f7868f6aae5817fedc58e17d33d685e7b8b727e930e236b42a61') { throw 'The release compiler helper differs.' }
 $resources = [ordered]@{
     'Interlinked.VioletBlender.v2.new_thinking.bgra.deflate' = '3f11d820f73bb6d52fddccca2837a2efbfb973e5127c8acd89ca3f863f28bb72'
     'Interlinked.VioletBlender.v2.new_reviewing.bgra.deflate' = 'ed12c6ee9bcd4b5e34979b6ad283f6a373b27e1e64f2bc55bef450c363615790'
@@ -47,6 +53,11 @@ $resources = [ordered]@{
 }
 $assembly = [Reflection.Assembly]::ReflectionOnlyLoad($original)
 $names = @($assembly.GetManifestResourceNames())
+$plateName = 'Violet.AperturePlate.png'
+$plateHash = '5f9cb0c1adfb8e840ca83ff01ba0e406d5dfe340aba366f6015a679de72887a7'
+$plate = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $plateName))
+if ((Digest $plate) -cne $plateHash) { throw 'Unexpected aperture artwork.' }
+if (-not $legacy) { $resources[$plateName] = $plateHash }
 if ($names.Count -ne $resources.Count) { throw 'Unexpected release resource set.' }
 $resourceBytes = @{}
 foreach ($key in $resources.Keys) {
@@ -58,16 +69,20 @@ foreach ($key in $resources.Keys) {
     if ((Digest $bytes) -cne $resources[$key]) { throw "Unexpected resource hash for $key" }
     $resourceBytes[$key] = $bytes
 }
+$resources[$plateName] = $plateHash
+$resourceBytes[$plateName] = $plate
 [void][IO.Directory]::CreateDirectory($output)
 $assets = [IO.Directory]::CreateDirectory((Join-Path $output 'build-inputs')).FullName
 $exe = Join-Path $output $name
-$arguments = @('/nologo','/target:exe','/platform:x64','/optimize+','/warn:4',('/out:' + $exe),'/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll',$source)
-foreach ($key in $resources.Keys) {
+$inputs = foreach ($key in $resources.Keys) {
     $path = Join-Path $assets $key
     [IO.File]::WriteAllBytes($path, $resourceBytes[$key])
-    $arguments += '/resource:' + $path + ',' + $key
+    [ordered]@{name=$key; path=$path; sha256=$resources[$key]}
 }
-& $compiler @arguments
-if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed.' }
+$manifest = Join-Path $assets 'resource-manifest.json'
+[IO.File]::WriteAllText($manifest,($inputs | ConvertTo-Json -Depth 3),[Text.UTF8Encoding]::new($false))
+& $PowerShell7 -NoProfile -NonInteractive -File $emitter -Source $source -SourceSha256 $sourceHash -Output $exe -ResourceManifest $manifest
+if ($LASTEXITCODE -ne 0) { throw 'Deterministic C# compilation failed.' }
+if ((Get-FileHash -LiteralPath $exe).Hash -ine '100bebb9cf991e5cd860b5a4324fe3a63a6852d564cd0a822e7f528dbc3e9127') { throw 'Rebuilt worker differs from the 1.2.0 release.' }
 [IO.File]::WriteAllBytes(($exe + '.config'), $config)
 Write-Output $exe

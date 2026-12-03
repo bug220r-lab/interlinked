@@ -1,45 +1,44 @@
-# Violet cooler worker
+# Violet cooler worker 1.2.0
 
-This Windows x64 renderer composites Violet into the existing 480 × 480 INTERLINKED dashboard. It plays fourteen Blender animations at 30 fps. The desktop host supplies the activity state and telemetry and owns the cooler connection.
+Violet Web names the animation currently on screen and draws its live model cards, captions and connections over an original 480 × 480 Blender aperture plate. The worker retains the fourteen 30 fps performances from 1.1.0. Greeting, Success and Finished play once and hold their final poses. The other eleven loop.
 
-In the Violet Web layout, a centered caption shows the title of the animation currently playing. For example, a listening cue displays **Listening** and a completed task can display **Finished**. The caption clears when the renderer shows a Live Mini capture or falls back to older artwork.
+The workstation coordinator and node report model residency separately from observed requests. Command Deck, Violet Focus and Violet Web present separate local and MSI model readouts. A reachable older node can report that an Ollama model is loaded while its request activity remains unknown. A brief sampling gap can show a dated prior observation. Host failure, expiration and a future timestamp all clear unsupported claims.
 
-| Behavior | State IDs |
-| --- | --- |
-| Loops | `legacy_neutral`, `legacy_working`, `legacy_waiting`, `legacy_failure`, `new_thinking`, `new_reviewing`, `new_listening`, `new_speaking`, `new_reconnecting`, `new_resting`, `new_concerned` |
-| Plays once and holds the final pose | `new_success`, `new_finished`, `new_greeting` |
+## Package
 
-The release executable contains 678 display frames. Each state has a hash-pinned stream of losslessly compressed frame differences. Two earlier artwork resources provide fallback behavior. The worker keeps at most two new animation sheets decoded at once.
+The Windows x64 package contains the worker, its configuration, both workstation Python modules and a checksum list. This is a component for the compatible installed INTERLINKED kit. Its protected startup enrollment, GUI seal and desktop seal must match the exact deployment. The 1.1.0 startup add-on admits its original worker digest. [Package contents and deployment](COMPONENT.md)
 
-## Build
+## Rebuild
 
-Extract the published 1.1.0 Windows worker ZIP into a new folder. The build script verifies its executable, configuration and all sixteen embedded artwork resources, then compiles the caption renderer with that artwork. Use 64-bit Windows PowerShell 5.1 with .NET Framework 4.8 and its x64 C# compiler installed. [Download the 1.1.0 build input](https://github.com/bug220r-lab/interlinked/releases/tag/violet-cooler-worker-v1.1.0)
+Use 64-bit Windows PowerShell 5.1, .NET Framework 4.8 and 64-bit PowerShell 7 with the pinned Roslyn 5.0 compiler libraries. The reference build used PowerShell 7.6.9. The build script checks the compiler libraries, renderer source, input worker, configuration and artwork. An optional `-PowerShell7` parameter accepts the path to the matching `pwsh.exe`.
 
-From this source directory, choose a new build directory and run the following command.
+Use the extracted 1.1.0 or 1.2.0 worker ZIP as the release input. The build retains the fourteen compact animation resources and both earlier artwork resources, then embeds the tagged aperture PNG. It requires the rebuilt executable to match the exact published 1.2.0 SHA-256. Build and test outputs each require a new directory.
 
 ```powershell
-.\Build-VioletCooler.ps1 -ReleaseDirectory C:\Temp\violet-release -OutputDirectory C:\Temp\violet-build
+.\Build-VioletCooler.ps1 -ReleaseDirectory C:\Temp\violet-1.1.0 -OutputDirectory C:\Temp\violet-build
 ```
 
-| Published 1.1.0 input | SHA-256 |
+| File | SHA-256 |
 | --- | --- |
-| `INTERLINKED.Master.Worker.exe` | `1c58b54eef7facb98784a9a43e5ef4364318d50caf83ba61d934d750ee1a2efd` |
-| `INTERLINKED.Master.Worker.exe.config` | `b6ff826d857bb05bbba0ed874a733429c0f78f41ac696cfed128fcbd33c5cd7b` |
+| 1.1.0 artwork input executable | `1c58b54eef7facb98784a9a43e5ef4364318d50caf83ba61d934d750ee1a2efd` |
+| 1.2.0 executable | `100bebb9cf991e5cd860b5a4324fe3a63a6852d564cd0a822e7f528dbc3e9127` |
+| Worker configuration | `b6ff826d857bb05bbba0ed874a733429c0f78f41ac696cfed128fcbd33c5cd7b` |
+| Aperture PNG | `5f9cb0c1adfb8e840ca83ff01ba0e406d5dfe340aba366f6015a679de72887a7` |
 
 ## Test
 
-The offline tests compare all 678 portrait frames with the published worker and check loop and hold behavior. They also check the fourteen titles, read the expected “Neutral” glyphs from a rendered Web panel, and compare the surrounding pixels, the other layouts, Live Mini and fallback artwork with the 1.1.0 renderer. The native self-test writes a dashboard preview and packet fixture into the chosen test directory.
+The artwork regression suite uses the original 1.1.0 worker as its independent reference. It compares all 678 portrait frames, verifies the loop and hold boundaries, checks the caption and panel composition, and runs the native synthetic self-test. The model fixtures also exercise host identity, occupancy, stale data, request transitions and the three dashboard layouts. The Python tests use disposable state and a loopback HTTP fixture.
 
 ```powershell
-.\Test-VioletCooler.ps1 -ReleaseDirectory C:\Temp\violet-release -BuildDirectory C:\Temp\violet-build -OutputDirectory C:\Temp\violet-test
+.\Test-VioletCooler.ps1 -ReleaseDirectory C:\Temp\violet-1.1.0 -BuildDirectory C:\Temp\violet-build -OutputDirectory C:\Temp\violet-test -RequireEquivalentImage
+python -B -m unittest discover -s tests -p 'test_*.py'
 ```
 
-The test reports PE equivalence after excluding the compiler-generated COFF timestamp and module-version ID. The caption implementation changes the executable, so the result for this build is `False`. To reproduce the published binary with `-RequireEquivalentImage`, use the original source and tests from the release tag. [Tagged 1.1.0 source](https://github.com/bug220r-lab/interlinked/tree/violet-cooler-worker-v1.1.0/repository/desktop/releases/violet-cooler)
+## Edit the Blender plate
 
-## Deployment
+The procedural Blender source builds an editable aperture housing using mesh geometry, materials, lights and a camera. From this source directory, use a new output folder with Blender 5.3. The CPU render produces `Violet-Aperture.blend` and `Violet-Aperture-Plate.png`. The latter reproduces the tagged `Violet.AperturePlate.png` on the reference workstation.
 
-This worker belongs to a compatible INTERLINKED installation. Production deployment uses the existing guarded publisher, desktop checksum manifest, and protected startup binding.
-
-## Automatic startup at sign-in
-
-The published startup 1.1.0 add-on binds the original 1.1.0 worker digest listed above. A deployment of the caption build requires a separately reviewed publication and startup binding for the exact new executable. The add-on guide covers the original worker’s first-time enrollment, Quiet Orbit upgrade and verification. [1.1.0 setup guide](startup/README.md) · [Published add-on for 1.1.0](https://github.com/bug220r-lab/interlinked/releases/download/violet-cooler-worker-v1.1.0/violet-cooler-startup-1.1.0-windows-x64.zip)
+```powershell
+$art = (New-Item -ItemType Directory -Path C:\Temp\violet-art).FullName
+blender --background --factory-startup --python-exit-code 1 --python .\art\build_chamber.py -- $art
+```

@@ -1,8 +1,8 @@
 {
   "format": "interlinked-distribution-manifest-v1",
-  "createdUtc": "2026-12-02T22:41:36.962439+00:00",
-  "scope": "Reviewed project hub, MW5, read-only MSI Jobs, MASTER observatory and restricted local Violet bridge, Windows rendering/capture/sensor worker, desktop host and guarded publication; private telemetry, payloads, credentials and binaries excluded. Additive Buddy companion, lock-owner media ingestion and authenticated project work report. Independent Stats workspace, contained native process lifecycle and guarded v6 application publication. Revision-checked settings, separate local recovery histories, MASTER review inbox and lifecycle validity guards. Reviewed cooler rendering and scheduling, observed subagent summaries, exact cooler-only publication and optional fixed-function startup setup. Media inbox project reports distinguish stored, searchable and delivered outcomes; current launcher publication dependency pins advance together while installed startup and sensor pins remain separate. AI workspace v8: local-model calibration/routing, scoped project context, isolated reviewed workers, paired TLS nodes and desktop image/audio/voice controls; private state and runtime payloads excluded. Violet AI v9: durable scoped operations, user-only local IPC and separate stdio plugin; exact model unload ownership and UI confirmation. Buddy AI native read-only facade, captured settings and byte-budget metadata; exact guarded launcher pin migration with retained startup dependencies. Selectable Command Deck and Violet Web cooler layouts, bounded content-free AI observations, confirmed lifecycle graph, fenced USB recovery and explicit delivery evidence. Violet Web polish: active-only stable density layouts, private exact-ID visible-chat metadata, bounded state animations, independent cached per-field hardware telemetry and separately pinned MSI CPU sensor delivery. Remote telemetry projects authenticated server-clock ages conservatively onto the GUI clock without relaxing five-second freshness or changing host clocks. Approved Violet Web visual fidelity: centered sparse composition, visual project association spokes, denser faster web particles and larger resource cards with VRAM padding. Installed visual candidate is frozen separately and excludes retained unfinished USB cleanup work in the checkout. Reviewed owned-helper graceful shutdown, retained cleanup ownership, serialized startup/recovery and numerical subagent count presentation; synthetic checks remain separate from physical acceptance. Approved visible card/hub ports and badge-aware exterior routing preserve native appearance and confirmed traffic semantics. Approved borderless card-to-Violet routes converge beneath opaque artwork, retain badge-aware exterior gutters, and preserve the concurrent installed AI bridge update. MSI CPU-only package-DTS publisher uses a pinned signed IntelMSR module and separately installed signed PawnIO driver; protected exact-hash migration preserves app/node/USB boundaries and the vendor rollback bytes. Prompt-aware Auto picker candidate: shared Balanced/Fast/Best quality routing, exact manual override, fixed classifier profile, durable selections and Buddy compatibility. Project evaluation evidence stays private; source/package checks do not establish installed model-quality acceptance. Reviewed embedded Violet 30 FPS coherent-pose artwork, bounded source-key resources, truthful animation selection and isolated physical acceptance; original atlas and transport retained. History v10: verified folder/ZIP intake, passive adapters, reviewed memories, immutable hybrid indexes, paired MSI replication, local-only client gateway, exact citations and explicit copy handoff. Private archive/dependency payloads stay outside Git; synthetic checks do not imply installed or human retrieval acceptance. November 2 audit repairs: transactional ordered exclusions, durable remote-worker recovery, exact model qualification, display request fencing, owned replica staging and eligibility-safe memory checkpoints. Coordinated UI, log, task, capability, vector, Git, sensor and matte optimizations; matched v10 package dependency validation. Source publication only. Includes the reviewed Fetch, History and desktop startup fixes and their regression coverage. Quiet Orbit 1.0.0 adds a release-specific snapshot, build script and guide for the x64 cooler worker. Violet cooler worker 1.1.0 adds the compact 14-animation renderer, rebuild tools and native release checks. Violet 1.1 adds the reviewed sign-in setup and its verification fixtures. Violet Web displays the verified animation title with release 1.1 artwork.",
-  "previousManifestSha256": "712de135da09d3f557ee614839b3e7e883079a5b12f76a8f4046d9649e4037f5",
+  "createdUtc": "2026-12-03T05:27:18.265188+00:00",
+  "scope": "Reviewed project hub, MW5, read-only MSI Jobs, MASTER observatory and restricted local Violet bridge, Windows rendering/capture/sensor worker, desktop host and guarded publication; private telemetry, payloads, credentials and binaries excluded. Additive Buddy companion, lock-owner media ingestion and authenticated project work report. Independent Stats workspace, contained native process lifecycle and guarded v6 application publication. Revision-checked settings, separate local recovery histories, MASTER review inbox and lifecycle validity guards. Reviewed cooler rendering and scheduling, observed subagent summaries, exact cooler-only publication and optional fixed-function startup setup. Media inbox project reports distinguish stored, searchable and delivered outcomes; current launcher publication dependency pins advance together while installed startup and sensor pins remain separate. AI workspace v8: local-model calibration/routing, scoped project context, isolated reviewed workers, paired TLS nodes and desktop image/audio/voice controls; private state and runtime payloads excluded. Violet AI v9: durable scoped operations, user-only local IPC and separate stdio plugin; exact model unload ownership and UI confirmation. Buddy AI native read-only facade, captured settings and byte-budget metadata; exact guarded launcher pin migration with retained startup dependencies. Selectable Command Deck and Violet Web cooler layouts, bounded content-free AI observations, confirmed lifecycle graph, fenced USB recovery and explicit delivery evidence. Violet Web polish: active-only stable density layouts, private exact-ID visible-chat metadata, bounded state animations, independent cached per-field hardware telemetry and separately pinned MSI CPU sensor delivery. Remote telemetry projects authenticated server-clock ages conservatively onto the GUI clock without relaxing five-second freshness or changing host clocks. Approved Violet Web visual fidelity: centered sparse composition, visual project association spokes, denser faster web particles and larger resource cards with VRAM padding. Installed visual candidate is frozen separately and excludes retained unfinished USB cleanup work in the checkout. Reviewed owned-helper graceful shutdown, retained cleanup ownership, serialized startup/recovery and numerical subagent count presentation; synthetic checks remain separate from physical acceptance. Approved visible card/hub ports and badge-aware exterior routing preserve native appearance and confirmed traffic semantics. Approved borderless card-to-Violet routes converge beneath opaque artwork, retain badge-aware exterior gutters, and preserve the concurrent installed AI bridge update. MSI CPU-only package-DTS publisher uses a pinned signed IntelMSR module and separately installed signed PawnIO driver; protected exact-hash migration preserves app/node/USB boundaries and the vendor rollback bytes. Prompt-aware Auto picker candidate: shared Balanced/Fast/Best quality routing, exact manual override, fixed classifier profile, durable selections and Buddy compatibility. Project evaluation evidence stays private; source/package checks do not establish installed model-quality acceptance. Reviewed embedded Violet 30 FPS coherent-pose artwork, bounded source-key resources, truthful animation selection and isolated physical acceptance; original atlas and transport retained. History v10: verified folder/ZIP intake, passive adapters, reviewed memories, immutable hybrid indexes, paired MSI replication, local-only client gateway, exact citations and explicit copy handoff. Private archive/dependency payloads stay outside Git; synthetic checks do not imply installed or human retrieval acceptance. November 2 audit repairs: transactional ordered exclusions, durable remote-worker recovery, exact model qualification, display request fencing, owned replica staging and eligibility-safe memory checkpoints. Coordinated UI, log, task, capability, vector, Git, sensor and matte optimizations; matched v10 package dependency validation. Source publication only. Includes the reviewed Fetch, History and desktop startup fixes and their regression coverage. Quiet Orbit 1.0.0 adds a release-specific snapshot, build script and guide for the x64 cooler worker. Violet cooler worker 1.1.0 adds the compact 14-animation renderer, rebuild tools and native release checks. Violet 1.1 adds the reviewed sign-in setup and its verification fixtures. Violet Web displays the verified animation title with release 1.1 artwork. Violet 1.2.0 integrates the authored Blender aperture plate, deterministic build, reviewed workstation model observations, and synthetic regression fixtures.",
+  "previousManifestSha256": "f06a73369c200a49cce23498f30b163114bd86a6af29b1e83b9f47db66ce5ac8",
   "files": [
     {
       "path": ".gitattributes",
@@ -1140,33 +1140,69 @@
     },
     {
       "path": "repository/desktop/releases/violet-cooler/Build-VioletCooler.ps1",
-      "origin": "Violet Web caption build using the pinned 1.1 worker",
-      "bytes": 5178,
-      "sha256": "605b7005a19382ae05d41d02f7618073239ede99597d832c60a82558c843c770"
+      "origin": "Violet 1.2 deterministic rebuild entry point",
+      "bytes": 6308,
+      "sha256": "be2bef12352bcc288830f6b2c83842d25406c51af81ce072c4d99f4daeb8acdb"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/COMPONENT.md",
+      "origin": "Violet 1.2 packaged component guide",
+      "bytes": 2000,
+      "sha256": "36a8748e1a938505d6e0083a137d45e6b21ec1bfe2505c599f76958b5b2cd5ab"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/Compile-VioletWorker.ps1",
+      "origin": "Violet 1.2 deterministic .NET Framework compiler",
+      "bytes": 4416,
+      "sha256": "7d8e3a9c5a12f7868f6aae5817fedc58e17d33d685e7b8b727e930e236b42a61"
     },
     {
       "path": "repository/desktop/releases/violet-cooler/MasterWorker.cs",
-      "origin": "Violet Web caption renderer using the 1.1 artwork",
-      "bytes": 217465,
-      "sha256": "b3bb3ccad4b70ea254e109f27e8f9ada4d91d6992fcf1f28b9e3fbb4e504d6fe"
+      "origin": "Violet 1.2 aperture renderer and model readouts",
+      "bytes": 216546,
+      "sha256": "f522d0db6b302079e4fc9130044f8c01db429f087ab255d60f9b147f6dd6ccd2"
     },
     {
       "path": "repository/desktop/releases/violet-cooler/README.md",
-      "origin": "Violet Web caption source and build guide",
-      "bytes": 3873,
-      "sha256": "574077afd177f6c69bd36f76ff170de4e387436cfc0c77c4c2647e1556539ee0"
+      "origin": "Violet 1.2 source, rebuild, test and Blender guide",
+      "bytes": 3665,
+      "sha256": "1388daff0be67259e0667287c8a3841d30207dc37301ac350990c3e69bdb7c94"
     },
     {
       "path": "repository/desktop/releases/violet-cooler/Test-VioletCooler.ps1",
-      "origin": "Violet 1.1.0 release verification script",
-      "bytes": 1726,
-      "sha256": "956b0b5bf10642b004bd6ee6b07c81c8e177651e028c40b25a0acde4372c04d6"
+      "origin": "Violet 1.2 native regression entry point",
+      "bytes": 2450,
+      "sha256": "fc74b507b2963b67ea0c3071ac8570a87729e681699106184e61366d022014bb"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/Violet.AperturePlate.png",
+      "origin": "Original Violet aperture background, metadata-free native-size PNG",
+      "bytes": 224429,
+      "sha256": "5f9cb0c1adfb8e840ca83ff01ba0e406d5dfe340aba366f6015a679de72887a7"
     },
     {
       "path": "repository/desktop/releases/violet-cooler/VioletCoolerTests.cs",
-      "origin": "Violet artwork and Web caption renderer tests",
-      "bytes": 12453,
-      "sha256": "ffd0340c8518b289ce68110fd72bec4a5e1f43cf6d7f3dccb388c8fbee1297f8"
+      "origin": "Violet 1.2 portrait and composition regression tests",
+      "bytes": 16122,
+      "sha256": "5a2435c9e35cc508c9c0ee330d24c8741ef9091b115d492e1de31fa11f77d389"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/art/build_chamber.py",
+      "origin": "Editable procedural Blender aperture scene creator",
+      "bytes": 10521,
+      "sha256": "f608b205f9686e3da6899431bdd5bc9e7be9a92f5c7625406d254fe7c24cf50e"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/desktop-app/interlinked_ai.py",
+      "origin": "Reviewed Violet 1.2 workstation coordinator overlay",
+      "bytes": 145438,
+      "sha256": "98934f2caef21f19c362e4b051cee8df40fb1292d2d4cea0bea18b8226fb34c9"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/desktop-app/interlinked_ai_node.py",
+      "origin": "Reviewed Violet 1.2 workstation node overlay",
+      "bytes": 92053,
+      "sha256": "4b0cd57b77aa48d2a09e9fcf2450b6354378e02f575455721e81b66839210b3a"
     },
     {
       "path": "repository/desktop/releases/violet-cooler/startup/Invoke-VioletStartupBinding.ps1",
@@ -1209,6 +1245,24 @@
       "origin": "Violet 1.1 automatic sign-in setup",
       "bytes": 9624,
       "sha256": "796691d34f75d095c27a52601c0f09869be8e55d0f7fdea35afe6a2c1fb5a49f"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/tests/ModelObservationRendererTests.cs",
+      "origin": "Synthetic native model observation fixtures",
+      "bytes": 17845,
+      "sha256": "4290fe68d46a2b5eb9d906a280a621de93421038ee837e75404760b9719ecaba"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/tests/test_model_coordinator.py",
+      "origin": "Synthetic workstation coordinator fixtures",
+      "bytes": 12245,
+      "sha256": "6d7f8bb22babc0e5be651782c8796e0dc37dd00bfa9d0edb4ea2dcda9f00376c"
+    },
+    {
+      "path": "repository/desktop/releases/violet-cooler/tests/test_node_model_observation.py",
+      "origin": "Isolated workstation node telemetry fixtures",
+      "bytes": 9686,
+      "sha256": "1db66bab7cf4a52918a71962efbe54c2d2bff442ddee08fae785598b26476393"
     },
     {
       "path": "repository/desktop/test_desktop_startup.py",
@@ -1896,9 +1950,9 @@
     }
   ],
   "summary": {
-    "files": 315,
-    "bytes": 5083826,
-    "pythonSourcesParsed": 120
+    "files": 324,
+    "bytes": 5606855,
+    "pythonSourcesParsed": 125
   },
   "preservedBaseline": "The original import manifests remain exact. Superseded imported bytes are retained by SHA-256 under repository/provenance.",
   "privacy": "No personal catalog, media audit report, deployment seal, source media, cache, credential or runtime binary is included.",

@@ -141,6 +141,9 @@ namespace InterlinkedMaster
         private byte[] latest;private long sequence, delivered, dropped, acknowledged, encodedBytes;
         private double encodeMs,ackMs;private Image violetAtlas;private string atlasPath="";
         private readonly VioletAnimationPlayer violetAnimations=new VioletAnimationPlayer();
+        private const string WebBackdropResource = "Violet.AperturePlate.png";
+        private Bitmap webBackdrop;
+        private bool webBackdropLoaded;
         private bool animationFallbackReported;
         private MemoryMappedFile map;private MemoryMappedViewAccessor view;private Process helper;
         private Thread usbThread;private IntPtr helperJob=IntPtr.Zero;
@@ -630,36 +633,14 @@ namespace InterlinkedMaster
         {
             if(node.Pinned)return 0;if(node.Status=="test_failed")return 1;if(node.Status=="waiting")return 2;if(node.Status=="working")return 3;return node.Kind=="project"?4:5;
         }
-        private void DrawAiLink(Graphics g,PointF from,PointF to,Dictionary<string,object> ai,string flow,string host,string role,double time,bool live,bool inference)
-        {
-            using(var pen=new Pen(live?Color.FromArgb(98,53,124):Color.FromArgb(53,43,63),1))g.DrawLine(pen,from,to);
-            if(!live)return;
-            foreach(var pulse in Values.Rows(Values.Get(ai,"pulses"))){
-                if(Values.Text(pulse,"flowId")!=flow)continue;string kind=Values.Text(pulse,"kind");bool sent=kind=="request_sent",received=kind=="response_received",read=kind=="result_read";
-                bool directRead=inference&&read&&(role=="analysis"||role=="calibration");
-                if(inference?(!sent&&!received&&!directRead)||!directRead&&(Values.Text(pulse,"host")!=host||Values.Text(pulse,"role")!=role):!read)continue;
-                double age=VioletObservationAge(Values.Text(pulse,"occurredAt"));if(double.IsNaN(age)||age<0||age>=3)continue;
-                double progress=age/3;if(received||read)progress=1-progress;
-                for(int tail=0;tail<4;tail++){double p=progress+(received||read?1:-1)*tail*.035;if(p<0||p>1)continue;Binary(g,from.X+(float)((to.X-from.X)*p),from.Y+(float)((to.Y-from.Y)*p),tail==0?BinaryHead:Lilac,1-tail*.2,tail+(int)Values.Int(pulse,"sequence"));}
-            }
-        }
         private void DrawAiDeck(Graphics g,Dictionary<string,object> state,double time)
         {
-            var ai=Values.Obj(Values.Get(state,"ai"));bool live=AiFresh(state);Border(g,new Rectangle(18,14,146,130),live?Color.FromArgb(115,49,147):Color.FromArgb(68,50,81));
-            Text(g,"LOCAL AI",small,live?ActivityHeading:Dim,new RectangleF(26,17,130,16));int index=0;
-            foreach(string id in new[]{"local","msi"}){
-                var host=Values.Rows(Values.Get(ai,"hosts")).Find(delegate(Dictionary<string,object> h){return Values.Text(h,"id")==id;})??new Dictionary<string,object>();
-                int top=36+index*41;bool hostFresh=live&&!Values.Bool(host,"stale",true)&&Fresh(Values.Text(host,"observedAt"),60);var call=Values.Rows(Values.Get(ai,"activeCalls")).Find(delegate(Dictionary<string,object> c){return Values.Text(c,"host")==id;});
-                var model=call!=null?call:Values.Obj(Values.Get(host,"activeModel"));var loaded=Values.Rows(Values.Get(host,"loadedModels"));string modelName=Values.Text(model,"modelId",Values.Text(model,"id"));if(modelName.Length==0&&loaded.Count>0)modelName=Values.Text(loaded[0],"id");
-                bool busy=live&&call!=null;string heading=HostLabel(id)+"  "+(busy?"R"+Values.Int(host,"runningCount",1)+" Q"+Values.Int(host,"queuedCount"):!hostFresh?"STALE":Values.Bool(host,"available")?"READY":"OFFLINE");
-                Text(g,heading,small,busy?Lilac:hostFresh?RoomText:Dim,new RectangleF(26,top,130,14));Text(g,modelName.Length>0?ModelLabel(modelName):"No model observation",small,busy?White:Dim,new RectangleF(26,top+14,130,15));
-                if(busy){float x=29+(float)((Math.Sin(time*4)+1)*.5*116);using(var brush=new SolidBrush(Lilac))g.FillEllipse(brush,x,top+30,3,3);}
-                var recent=Values.Rows(Values.Get(ai,"pulses")).FindLast(delegate(Dictionary<string,object> p){double age=VioletObservationAge(Values.Text(p,"occurredAt"));return Values.Text(p,"host")==id&&!double.IsNaN(age)&&age>=0&&age<3;});
-                if(live&&(busy||recent!=null)){var metadata=call??recent;bool violet=Values.Text(metadata,"origin")=="violet_bridge";PointF from=new PointF(violet?171:27,top+31),to=new PointF(148,top+31);DrawAiLink(g,from,to,ai,Values.Text(metadata,"flowId"),id,Values.Text(metadata,"role"),time,true,true);}
-                index++;
+            Border(g,new Rectangle(18,14,146,131),Dim);
+            Text(g,"MODEL STATUS",small,ActivityHeading,new RectangleF(24,16,134,16));
+            foreach(var card in ModelHostCards(state,time)){
+                int top=card.Host=="local"?32:88;
+                DrawCompactModel(g,card,new Rectangle(23,top,136,54));
             }
-            string line=live?AiFlowCaption(ai):"AI observations unavailable";
-            Text(g,line,small,live?Lilac:Dim,new RectangleF(26,120,130,18));
         }
         internal sealed class WebGroup
         {
@@ -672,7 +653,6 @@ namespace InterlinkedMaster
         private readonly Dictionary<string,int> webSlots=new Dictionary<string,int>();
         private readonly Dictionary<string,string> webSelected=new Dictionary<string,string>();
         private readonly Dictionary<string,Dictionary<string,int>> webChatSlots=new Dictionary<string,Dictionary<string,int>>();
-        private readonly Dictionary<string,string> webHostModels=new Dictionary<string,string>();
         private readonly Dictionary<string,Dictionary<string,int>> webChildSlots=new Dictionary<string,Dictionary<string,int>>();
         private double webTrafficTime=double.NaN,webTrafficSpeed,webTrafficDensity,webTrafficDistance;
         internal double WebTrafficSpeed {get{return webTrafficSpeed;}}
@@ -683,116 +663,184 @@ namespace InterlinkedMaster
         private bool webThreeExpanded;
         private double webThreeSince=double.NaN;
         internal int WebProjectOverflow {get;private set;}
-        private readonly Font webName=new Font("Segoe UI",14,FontStyle.Bold,GraphicsUnit.Pixel),webDenseName=new Font("Segoe UI",12,FontStyle.Bold,GraphicsUnit.Pixel),webMeta=new Font("Segoe UI",11,FontStyle.Regular,GraphicsUnit.Pixel),webTitle=new Font("Segoe UI",14f,FontStyle.Bold,GraphicsUnit.Pixel),webTemperature=new Font("Segoe UI",32,FontStyle.Bold,GraphicsUnit.Pixel),webBinary=new Font("Consolas",10,FontStyle.Regular,GraphicsUnit.Pixel);
+        private readonly Font webName=new Font("Segoe UI",14,FontStyle.Bold,GraphicsUnit.Pixel),webDenseName=new Font("Segoe UI",12,FontStyle.Bold,GraphicsUnit.Pixel),webMeta=new Font("Segoe UI",11,FontStyle.Regular,GraphicsUnit.Pixel),webModelDetail=new Font("Segoe UI",10,FontStyle.Regular,GraphicsUnit.Pixel),webTitle=new Font("Segoe UI",14f,FontStyle.Bold,GraphicsUnit.Pixel),webTemperature=new Font("Segoe UI",32,FontStyle.Bold,GraphicsUnit.Pixel),webBinary=new Font("Consolas",10,FontStyle.Regular,GraphicsUnit.Pixel);
         private static readonly Color WebPurple=Color.FromArgb(248,30,235),WebLilac=Color.FromArgb(255,85,244),WebBlue=Color.FromArgb(0,207,255),WebOrange=Color.FromArgb(255,104,0);
         private static string WebHost(string host){return host=="local"?"THIS-MACHINE":host=="msi"?"MSI":"HOST ?";}
         private static string WebModelName(string name){name=ModelLabel(name);int colon=name.IndexOf(':');if(colon<0)return name;string stem=name.Substring(0,colon),tag=name.Substring(colon+1).Split('-')[0];if(stem.StartsWith("gemma",StringComparison.OrdinalIgnoreCase))stem="Gemma "+stem.Substring(5);else if(stem.Length>0)stem=char.ToUpperInvariant(stem[0])+stem.Substring(1);return stem+" · "+tag.ToUpperInvariant();}
-        // Model residency is independent of project membership and inference.
-        // This roster consumes existing observations only; it never polls a runtime.
-        internal sealed class WebModelRow
+        private sealed class ObservedModel
         {
-            internal string Id,Host,Name,Status;
-            internal bool Loaded;
-            internal int Queued,Working,Reviewing;
+            internal string Name,Digest;
+            internal bool Loaded,WasLoaded;
+            internal int Queued,InFlight,Running,ClientQueued,ClientSent;
+            internal int Priority {get{return Running>0?0:InFlight+ClientSent>0?1:Queued+ClientQueued>0?2:3;}}
         }
-        internal static List<WebModelRow> WebModelRoster(Dictionary<string,object> state)
+
+        // A list is evidence only after validating the version, timestamp, status and rows.
+        private static bool ReadModelRows(Dictionary<string,object> host,string field,string nameKey,
+            out List<Dictionary<string,object>> rows)
         {
-            var rows=new Dictionary<string,WebModelRow>();
-            if(!AiFresh(state))return new List<WebModelRow>();
-            var ai=Values.Obj(Values.Get(state,"ai"));
-            Func<string,string,string,WebModelRow> ensure=delegate(string host,string name,string digest){
-                if((host!="local"&&host!="msi")||name.Length==0)return null;
-                string id="model:"+host+":"+(digest.Length>0?digest:"tag:"+name);
-                WebModelRow row;if(!rows.TryGetValue(id,out row))rows[id]=row=new WebModelRow{Id=id,Host=host,Name=name,Status="loaded"};
-                return row;
-            };
-            foreach(var host in Values.Rows(Values.Get(ai,"hosts"))){
-                if(!Values.Bool(host,"available")||Values.Bool(host,"stale",true)||!Fresh(Values.Text(host,"observedAt"),60))continue;
-                foreach(var model in Values.Rows(Values.Get(host,"loadedModels"))){var row=ensure(Values.Text(host,"id"),Values.Text(model,"id"),Values.Text(model,"digest"));if(row!=null)row.Loaded=true;}
-            }
-            var flows=Values.Rows(Values.Get(ai,"flows"));
-            var seen=new HashSet<string>();foreach(var call in Values.Rows(Values.Get(ai,"activeCalls"))){
-                string flowId=Values.Text(call,"flowId");bool parentFresh=flows.Exists(delegate(Dictionary<string,object> flow){return Values.Text(flow,"id")==flowId&&!Values.Bool(flow,"stale")&&Fresh(Values.Text(flow,"observedAt",Values.Text(flow,"phaseAt")),180);});
-                string observed=Values.Text(call,"observedAt",Values.Text(call,"phaseAt"));double age=VioletObservationAge(observed);
-                if(Values.Bool(call,"stale")||double.IsNaN(age)||age<0||!parentFresh&&!Fresh(observed,180))continue;
-                string phase=Values.Text(call,"phase").ToLowerInvariant();
-                if(phase!="queued"&&phase!="request_pending"&&phase!="running"&&phase!="working"&&phase!="reviewing")continue;
-                var row=ensure(Values.Text(call,"host"),Values.Text(call,"modelId"),Values.Text(call,"digest"));if(row==null)continue;
-                string role=Values.Text(call,"role"),key=Values.Text(call,"id",Values.Text(call,"flowId")+":"+role)+":"+row.Id;
-                if(!seen.Add(key))continue;
-                if(phase=="queued")row.Queued++;else if(role=="reviewer")row.Reviewing++;else row.Working++;
-            }
-            var result=new List<WebModelRow>(rows.Values);foreach(var row in result)row.Status=row.Reviewing>0?"reviewing":row.Working>0?"working":row.Queued>0?"queued":"loaded";
-            result.Sort(delegate(WebModelRow a,WebModelRow b){int n=WebRank(a.Status).CompareTo(WebRank(b.Status));return n!=0?n:string.CompareOrdinal(a.Id,b.Id);});return result;
-        }
-        private readonly Dictionary<string,int> webModelSlots=new Dictionary<string,int>();
-        internal static string WebModelCaption(WebModelRow row)
-        {
-            if(row.Reviewing>0&&row.Working>0)return "REVIEW "+row.Reviewing+" · WORK "+row.Working+(row.Queued>0?" · Q"+row.Queued:"");
-            string status=row.Status.ToUpperInvariant();int count=row.Reviewing+row.Working+row.Queued;
-            int primary=row.Reviewing>0?row.Reviewing:row.Working>0?row.Working:row.Queued;
-            if(primary>1)status+=" · "+primary;if(row.Queued>0&&count>row.Queued)status+=" · +"+row.Queued+" Q";return status;
-        }
-        internal static void ReserveModelSpace(List<WebCard> cards)
-        {
-            foreach(var card in cards){
-                if(card.Badge)continue;
-                var rect=card.Bounds;
-                if(card.Dense)card.Bounds=new Rectangle(rect.Left,54+((rect.Top-54)/48)*29,rect.Width,27);
-                else if(rect.Height==90&&card.Role=="PROJECT")card.Bounds=new Rectangle(rect.Left,54+((rect.Top-54)/96)*58,rect.Width,54);
-                else if(card.Role=="PROJECT")card.Bounds=new Rectangle(rect.Left,58,rect.Width,52);
-                else if(card.Role=="SUBAGENTS"||card.Role=="REVIEW MODEL")card.Bounds=new Rectangle(rect.Left,205,rect.Width,24);
-                else card.Bounds=new Rectangle(rect.Left,120,rect.Width,80);
-            }
-        }
-        private void DrawWebModelRoster(Graphics g,List<WebModelRow> models,double time)
-        {
-            var retained=new HashSet<string>();foreach(string host in new[]{"local","msi"}){
-                var available=models.FindAll(delegate(WebModelRow row){return row.Host==host;});var shown=available.GetRange(0,Math.Min(3,available.Count));
-                foreach(var row in shown)retained.Add(row.Id);
-            }
-            foreach(string id in new List<string>(webModelSlots.Keys))if(!retained.Contains(id))webModelSlots.Remove(id);
-            foreach(string host in new[]{"local","msi"}){
-                int x=host=="local"?18:318;var available=models.FindAll(delegate(WebModelRow row){return row.Host==host;});var shown=available.GetRange(0,Math.Min(3,available.Count));
-                if(shown.Count==0)continue;var used=new HashSet<int>();foreach(var row in shown){int slot;if(webModelSlots.TryGetValue(row.Id,out slot))used.Add(slot);}
-                foreach(var row in shown)if(!webModelSlots.ContainsKey(row.Id))for(int slot=0;slot<3;slot++)if(used.Add(slot)){webModelSlots[row.Id]=slot;break;}
-                string heading=WebHost(host)+(available.Count>shown.Count?" · +"+(available.Count-shown.Count):"");
-                WebText(g,heading,webMeta,WebLilac,new RectangleF(x,234,144,14));
-                foreach(var row in shown){
-                    var rect=new Rectangle(x,250+webModelSlots[row.Id]*32,144,30);Color color=row.Status=="loaded"?Dim:WebColor(row.Status);WebBorder(g,rect,color,1.3f);
-                    if(WebMoving(row.Status))WebParticles(g,WebBorderPath(rect),time,color,rect.Top+x);
-                    string name=WebModelName(row.Name);if(row.Name.StartsWith("rnj-1-interlinked:",StringComparison.OrdinalIgnoreCase))name="RNJ-1 IL · "+row.Name.Substring(row.Name.IndexOf(':')+1).Split('-')[0].ToUpperInvariant();
-                    Font nameFont=g.MeasureString(name,webName).Width<=132?webName:webDenseName;
-                    WebText(g,name,nameFont,White,new RectangleF(x+6,rect.Top+1,132,18));
-                    WebText(g,WebModelCaption(row),webMeta,color,new RectangleF(x+6,rect.Top+17,132,12));
+            rows=new List<Dictionary<string,object>>();
+            var list=Values.Get(host,field) as IList;
+            if(list==null)return false;
+            foreach(var value in list){
+                var row=value as Dictionary<string,object>;
+                if(row==null||!(Values.Get(row,nameKey) is string)||string.IsNullOrWhiteSpace(Values.Text(row,nameKey)))return false;
+                if(field=="modelRequests"){
+                    string phase=Values.Text(row,"phase");
+                    if(phase!="queued"&&phase!="in_flight"&&phase!="running")return false;
                 }
+                rows.Add(row);
+            }
+            return true;
+        }
+
+        private static ObservedModel MatchModel(List<ObservedModel> models,Dictionary<string,object> row,string field)
+        {
+            string name=Values.Text(row,field),digest=Values.Text(row,"digest");
+            var model=digest.Length>0?models.Find(item=>item.Digest==digest):null;
+            if(model==null){
+                var byName=models.FindAll(item=>item.Name==name);
+                if(byName.Count==1&&(digest.Length==0||byName[0].Digest.Length==0))model=byName[0];
+            }
+            if(model==null){model=new ObservedModel{Name=name,Digest=digest};models.Add(model);}
+            else if(model.Digest.Length==0)model.Digest=digest;
+            return model;
+        }
+
+        private static void ReadCoordinatorCalls(Dictionary<string,object> ai,string host,List<ObservedModel> models)
+        {
+            var flows=Values.Rows(Values.Get(ai,"flows"));
+            var selected=Values.Obj(Values.Get(ai,"selectedFlow"));
+            if(selected.Count>0)flows.Add(selected);
+            var seen=new HashSet<string>();
+            foreach(var call in Values.Rows(Values.Get(ai,"activeCalls"))){
+                string id=Values.Text(call,"id"),flowId=Values.Text(call,"flowId"),phase=Values.Text(call,"phase");
+                if(Values.Text(call,"host")!=host||id.Length==0||flowId.Length==0||Values.Bool(call,"stale")||
+                    Values.Text(call,"modelId").Length==0||(phase!="queued"&&phase!="request_pending"))continue;
+                double age=VioletObservationAge(Values.Text(call,"observedAt",Values.Text(call,"phaseAt")));
+                if(double.IsNaN(age)||age<0)continue;
+                bool owned=flows.Exists(flow=>Values.Text(flow,"id")==flowId&&!Values.Bool(flow,"stale")&&
+                    AiActive(AiPhase(flow))&&Fresh(Values.Text(flow,"observedAt",Values.Text(flow,"phaseAt")),180));
+                if(!owned||!seen.Add(id))continue;
+                var model=MatchModel(models,call,"modelId");
+                if(phase=="queued")model.ClientQueued++;
+                else model.ClientSent++;
             }
         }
-        internal List<WebCard> LayoutWebModels(WebScene scene,List<WebModelRow> roster,double time)
+
+        private static string NodeActivity(ObservedModel model,bool known)
         {
-            var models=new List<WebModelRow>();foreach(var row in roster)models.Add(new WebModelRow{Id=row.Id,Host=row.Host,Name=row.Name,Status=row.Status,Loaded=row.Loaded,Queued=row.Queued,Working=row.Working,Reviewing=row.Reviewing});
-            foreach(var node in scene.Nodes){
-                if(node.Kind!="model"||!node.Fresh||(node.Host!="local"&&node.Host!="msi"))continue;
-                var row=models.Find(delegate(WebModelRow item){return item.Host==node.Host&&(item.Id==node.Id||node.Digest!=null&&node.Digest.Length>0&&item.Id=="model:"+node.Host+":"+node.Digest||node.Digest==""&&node.Id=="model:"+node.Host+":"+item.Name);});
-                if(row==null){row=new WebModelRow{Id=node.Id,Host=node.Host,Name=node.Label,Status="idle"};models.Add(row);}
-                var working=new HashSet<string>();var reviewing=new HashSet<string>();var queued=new HashSet<string>();string observed="idle";
-                foreach(var edge in scene.Edges){if(edge.Kind!="inference"||edge.To!=node.Id)continue;string status=edge.Status??node.Status,key=edge.FlowId+":"+edge.Role;if(status=="working")working.Add(key);if(status=="reviewing")reviewing.Add(key);if(status=="queued")queued.Add(key);if(WebRank(status)<WebRank(observed))observed=status;}
-                row.Working=Math.Max(row.Working,working.Count);row.Reviewing=Math.Max(row.Reviewing,reviewing.Count);row.Queued=Math.Max(row.Queued,queued.Count);
-                if(WebRank(observed)<WebRank(row.Status))row.Status=observed;
-                if(row.Reviewing>0&&WebRank(row.Status)>2)row.Status="reviewing";else if(row.Working>0&&WebRank(row.Status)>3)row.Status="working";else if(row.Queued>0&&WebRank(row.Status)>4)row.Status="queued";
+            if(!known){
+                if(model!=null&&model.ClientSent>0&&model.ClientQueued>0)return "SENT + QUEUED · NODE ?";
+                if(model!=null&&model.ClientSent>0)return "APP SENT · NODE ?";
+                if(model!=null&&model.ClientQueued>0)return "APP QUEUED · NODE ?";
+                return "ACTIVITY UNKNOWN";
             }
-            var cards=new List<WebCard>();foreach(string host in new[]{"local","msi"}){
-                var available=models.FindAll(delegate(WebModelRow row){return row.Host==host;});if(available.Count==0){webHostModels.Remove(host);continue;}
-                available.Sort(delegate(WebModelRow a,WebModelRow b){int rank=WebRank(a.Status).CompareTo(WebRank(b.Status));return rank!=0?rank:string.CompareOrdinal(a.Id,b.Id);});string previous;WebModelRow selected=null;if(webHostModels.TryGetValue(host,out previous))selected=available.Find(delegate(WebModelRow row){return row.Id==previous;});
-                if(selected==null||!WebMoving(selected.Status)||WebRank(available[0].Status)<WebRank(selected.Status))selected=available[0];
-                if(available.TrueForAll(delegate(WebModelRow row){return row.Status=="loaded"||row.Status=="idle";})){available.Sort(delegate(WebModelRow a,WebModelRow b){return string.CompareOrdinal(a.Id,b.Id);});selected=available[(int)(Math.Max(0,time)/4)%available.Count];}
-                webHostModels[host]=selected.Id;string caption=WebModelCaption(selected);if(selected.Status=="idle")caption="INACTIVE";bool mixed=selected.Working>0&&selected.Reviewing>0||selected.Queued>0&&(selected.Working>0||selected.Reviewing>0);if(mixed){var parts=new List<string>();if(selected.Reviewing>0)parts.Add("REVIEWING "+selected.Reviewing);if(selected.Working>0)parts.Add("WORKING "+selected.Working);if(selected.Queued>0)parts.Add("QUEUED "+selected.Queued);caption=string.Join(" · ",parts.ToArray());}
-                string name=WebModelName(selected.Name);if(selected.Name.StartsWith("rnj-1-interlinked:",StringComparison.OrdinalIgnoreCase))name="RNJ-1 IL · "+selected.Name.Substring(selected.Name.IndexOf(':')+1).Split('-')[0].ToUpperInvariant();
-                var card=new WebCard{Bounds=new Rectangle(host=="local"?16:246,322,214,36),GroupId="host:"+host,Role="HOSTMODEL",Host=host,Label=name,Body=WebModelCaption(selected),Mixed=mixed,Status=selected.Status,Summary=caption.Trim(),NodeId=selected.Id,HiddenCount=available.Count-1,ItemCount=available.Count};
-                foreach(var row in available){card.Nodes.Add(row.Id);if(row.Id.IndexOf(":tag:",StringComparison.Ordinal)>=0)card.Nodes.Add("model:"+host+":"+row.Name);}
-                foreach(var node in scene.Nodes)if(node.Kind=="model"&&node.Host==host){card.Nodes.Add(node.Id);if(node.Id==selected.Id||node.Digest!=null&&selected.Id=="model:"+host+":"+node.Digest)card.ObservedAt=node.ObservedAt;foreach(var edge in scene.Edges)if(edge.To==node.Id&&edge.Kind=="inference"){var actor=scene.Nodes.Find(delegate(WebNode item){return item.Id==edge.From;});if(actor!=null&&actor.Kind=="reviewer")card.Nodes.Add(actor.Id);}}
+            if(model==null||model.Priority==3)return "NO NODE CALL";
+            int phases=(model.Running>0?1:0)+(model.InFlight>0?1:0)+(model.Queued>0?1:0);
+            if(phases==1){
+                if(model.Running>0)return model.Running==1?"RUNNING":model.Running+" RUNNING";
+                if(model.InFlight>0)return model.InFlight==1?"IN FLIGHT":model.InFlight+" IN FLIGHT";
+                return model.Queued==1?"QUEUED":model.Queued+" QUEUED";
+            }
+            var parts=new List<string>();
+            if(model.Running>0)parts.Add("RUN "+model.Running);
+            if(model.InFlight>0)parts.Add("SENT "+model.InFlight);
+            if(model.Queued>0)parts.Add("Q "+model.Queued);
+            return string.Join(" · ",parts.ToArray());
+        }
+
+        internal static List<WebCard> ModelHostCards(Dictionary<string,object> state,double time)
+        {
+            var ai=Values.Obj(Values.Get(state,"ai"));
+            var hosts=Values.Rows(Values.Get(ai,"hosts"));
+            bool live=AiFresh(state);
+            var cards=new List<WebCard>();
+            foreach(var id in new[]{"local","msi"}){
+                var host=hosts.Find(row=>Values.Text(row,"id")==id)??new Dictionary<string,object>();
+                bool current=live&&Values.Int(host,"modelObservationVersion")==1&&Fresh(Values.Text(host,"observedAt"),5);
+                var models=new List<ObservedModel>();
+                int additional=Values.Int(host,"additionalLoadedCount",-1);
+                List<Dictionary<string,object>> rows;
+                bool residency=current&&Values.Text(host,"residencyStatus")=="fresh"&&additional>=0;
+                if(residency){
+                    residency=ReadModelRows(host,"loadedModels","id",out rows);
+                    if(residency)foreach(var row in rows)MatchModel(models,row,"id").Loaded=true;
+                }
+                // A successful slow legacy MSI poll may be retained explicitly as history.
+                // The producer drops these fields on failure, disable, re-pair or restart.
+                double historyAge=VioletObservationAge(Values.Text(host,"lastResidencyAt"));
+                int historicalAdditional=Values.Int(host,"lastAdditionalLoadedCount",-1);
+                bool historical=live&&id=="msi"&&Values.Int(host,"modelObservationVersion")==1&&
+                    Values.Text(host,"residencyStatus")=="unavailable"&&historyAge>5&&historyAge<=30&&historicalAdditional>=0;
+                bool historyEmpty=false;
+                if(historical){
+                    historical=ReadModelRows(host,"lastLoadedModels","id",out rows);
+                    if(historical){
+                        historyEmpty=rows.Count==0&&historicalAdditional==0;
+                        foreach(var row in rows)MatchModel(models,row,"id").WasLoaded=true;
+                    }
+                }
+                bool activity=current&&Values.Text(host,"requestStatus")=="observed"&&Values.Text(host,"requestCoverage")=="interlinked-node";
+                if(activity){
+                    activity=ReadModelRows(host,"modelRequests","modelId",out rows);
+                    if(activity)foreach(var request in rows){
+                        var model=MatchModel(models,request,"modelId");
+                        switch(Values.Text(request,"phase")){
+                            case "running":model.Running++;break;
+                            case "in_flight":model.InFlight++;break;
+                            case "queued":model.Queued++;break;
+                        }
+                    }
+                }
+                bool legacyReachable=live&&!host.ContainsKey("modelObservationVersion")&&Values.Bool(host,"available")&&
+                    !Values.Bool(host,"stale",true)&&Fresh(Values.Text(host,"observedAt"),5);
+                if(!activity&&(residency||historical||legacyReachable))ReadCoordinatorCalls(ai,id,models);
+                models.Sort(delegate(ObservedModel a,ObservedModel b){
+                    int order=a.Priority.CompareTo(b.Priority);
+                    if(order==0)order=string.CompareOrdinal(a.Name,b.Name);
+                    return order==0?string.CompareOrdinal(a.Digest,b.Digest):order;
+                });
+                int page=models.Count==0?0:(int)(Math.Max(0,time)/4%models.Count);
+                var selected=models.Count==0?null:models[page];
+                string occupancy=!residency?"RESIDENCY UNKNOWN":selected!=null&&selected.Loaded?"LOADED":
+                    additional>0?(selected==null?"MODELS LOADED":"RESIDENCY UNKNOWN"):selected==null?"NO MODELS LOADED":selected.Running>0?"RESIDENCY UNKNOWN":"UNLOADED";
+                if(historical){
+                    string age=((int)historyAge).ToString(CultureInfo.InvariantCulture);
+                    if(selected!=null&&selected.WasLoaded||selected==null&&!historyEmpty)occupancy="WAS LOADED "+age+"s AGO";
+                    else if(historyEmpty)occupancy="WAS EMPTY "+age+"s AGO";
+                }
+                string name=selected==null?"":selected.Name;
+                int runningCount=0;
+                foreach(var model in models)runningCount+=model.Running;
+                var card=new WebCard{Host=id,Role="HOSTMODEL",GroupId="host:"+id,Label=name,Body=occupancy,
+                    Summary=NodeActivity(selected,activity),Status=selected!=null&&selected.Running>0?"working":"idle",
+                    Bounds=new Rectangle(id=="local"?16:246,322,214,36),
+                    HiddenCount=residency?additional:historical?historicalAdditional:0,ItemCount=models.Count,Page=page+1,HostRunning=runningCount};
+                if(selected!=null){
+                    card.NodeId="model:"+id+":"+(selected.Digest.Length>0?selected.Digest:selected.Name);
+                    card.Nodes.Add(card.NodeId);
+                }
                 cards.Add(card);
-            }return cards;
+            }
+            return cards;
+        }
+
+        private static string ModelHostTitle(WebCard card)
+        {
+            string suffix=card.HostRunning>0?"  RUN "+card.HostRunning:"";
+            if(card.ItemCount>1)suffix+="  "+card.Page+"/"+card.ItemCount;
+            if(card.HiddenCount>0)suffix+="  +"+card.HiddenCount;
+            return WebHost(card.Host)+suffix;
+        }
+
+        private void DrawCompactModel(Graphics g,WebCard card,Rectangle area)
+        {
+            WebText(g,ModelHostTitle(card),webMeta,ActivityHeading,new RectangleF(area.Left,area.Top,area.Width,13));
+            if(card.Label.Length>0)WebText(g,card.Label,webDenseName,White,new RectangleF(area.Left,area.Top+13,area.Width,14));
+            int statusY=area.Top+(card.Label.Length>0?27:14);
+            WebText(g,card.Body,webMeta,Dim,new RectangleF(area.Left,statusY,area.Width,13));
+            WebText(g,card.Summary,webMeta,card.Status=="working"?Lilac:RoomText,new RectangleF(area.Left,statusY+13,area.Width,13));
         }
         private static int WebRank(string status){switch(status){case "test_failed":return 0;case "waiting":return 1;case "reviewing":return 2;case "working":return 3;case "queued":return 4;case "finished":return 5;default:return 9;}}
         private static bool WebMoving(string status){return status=="working"||status=="reviewing";}
@@ -909,9 +957,9 @@ namespace InterlinkedMaster
         {
             internal Rectangle Bounds;
             internal string GroupId,Role,Label,Body,Status,Summary;
-            internal bool Dense,Badge,Mixed,OverflowSpotlight;
+            internal bool Dense,Badge,OverflowSpotlight;
             internal string NodeId,Host,ObservedAt;
-            internal int HiddenCount,ItemCount,SubCount;
+            internal int HiddenCount,ItemCount,SubCount,Page,HostRunning;
             internal readonly List<WebNode> Items=new List<WebNode>();
             internal readonly HashSet<string> Nodes=new HashSet<string>();
         }
@@ -1029,7 +1077,7 @@ namespace InterlinkedMaster
                 using(var brush=new SolidBrush(Color.FromArgb((int)(alpha*235),n%4==0?White:color)))g.DrawString(((n+seed+(int)(time*3))&1).ToString(CultureInfo.InvariantCulture),webBinary,brush,point.X-3,point.Y-6,StringFormat.GenericTypographic);
             }
         }
-        private static Color WebHeadingColor(double time){double mix=(1+Math.Cos(time*Math.PI*2/3))/2;return Color.FromArgb((int)(WebPurple.R+(255-WebPurple.R)*mix),(int)(WebPurple.G+(255-WebPurple.G)*mix),(int)(WebPurple.B+(255-WebPurple.B)*mix));}
+        private static readonly Color WebHeadingColor = Color.FromArgb(249,75,239);
         private static Color WebFlash(string status,double time){Color color=WebColor(status);if(status!="test_failed"&&status!="waiting"&&status!="finished")return color;double amount=.64+.36*(.5+.5*Math.Sin(time*Math.PI*2));return Color.FromArgb((int)(color.R*amount),(int)(color.G*amount),(int)(color.B*amount));}
         private void WebText(Graphics g,string text,Font font,Color color,RectangleF bounds,bool wrap=false)
         {
@@ -1042,16 +1090,59 @@ namespace InterlinkedMaster
             double length=WebPathLength(path);int count=Math.Max(4,Math.Min(18,(int)Math.Ceiling(length/45)));Color color=WebColor(card.Status);
             for(int n=0;n<count;n++){double d=(((n*.61803398875)%1)*length+(completed&&!double.IsNaN(age)?age:time)*(card.Status=="waiting"?18:card.Status=="test_failed"?11:24))%length;var point=PathPoint(path,d);double alpha=fade*(.45+.55*Math.Pow(Math.Sin(time*(card.Status=="test_failed"?8:4)+n*2.3),2));using(var glow=new SolidBrush(Color.FromArgb((int)(alpha*38),color)))g.FillEllipse(glow,point.X-4,point.Y-4,8,8);using(var brush=new SolidBrush(Color.FromArgb((int)(alpha*245),color)))g.FillEllipse(brush,point.X-1.4f,point.Y-1.4f,2.8f,2.8f);}
         }
+        private static void FillWebCard(Graphics graphics, Rectangle bounds)
+        {
+            using (var face = new LinearGradientBrush(bounds, Color.FromArgb(39,24,53), Color.FromArgb(20,14,31), LinearGradientMode.Vertical))
+                graphics.FillPolygon(face, WebBorderPath(bounds));
+        }
+
+        private void DrawWebModelDetail(Graphics g,string text,RectangleF bounds)
+        {
+            // A dated residency and a separate activity qualifier share one line.
+            // Keep the normal type size for short lines and preserve the complete qualifier.
+            using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())
+            using (var ink = new SolidBrush(RoomText)) {
+                format.FormatFlags |= StringFormatFlags.NoWrap;
+                float available = bounds.Width-2;
+                Font font = webMeta;
+                float width = g.MeasureString(text,font,1000,format).Width;
+                if (width > available && text.StartsWith("WAS ",StringComparison.Ordinal)) {
+                    text = text.Substring(4); // "AGO" still marks the historical observation.
+                    width = g.MeasureString(text,font,1000,format).Width;
+                }
+                if (width > available) {
+                    font = webModelDetail;
+                    width = g.MeasureString(text,font,1000,format).Width;
+                }
+                var saved = g.Save();
+                try {
+                    g.SetClip(bounds,CombineMode.Intersect);
+                    g.TranslateTransform(bounds.Left+1,bounds.Top);
+                    if (width > available) g.ScaleTransform(available/width,1);
+                    g.DrawString(text,font,ink,PointF.Empty,format);
+                } finally { g.Restore(saved); }
+            }
+        }
         private void DrawWebCard(Graphics g,WebCard card,double time)
         {
-            Rectangle rect=card.Bounds;Color color=WebFlash(card.Status,time);if(card.Role=="CHILD_HEADER"){WebText(g,card.Label,webMeta,WebLilac,new RectangleF(rect.Left,rect.Top,rect.Width-(card.HiddenCount>0?24:0),rect.Height));if(card.HiddenCount>0)Text(g,"+"+card.HiddenCount,webMeta,WebLilac,new RectangleF(rect.Right-23,rect.Top,23,rect.Height),StringAlignment.Far);return;}using(var brush=new SolidBrush(Color.Black))g.FillRectangle(brush,rect);
-            if(WebMoving(card.Status)&&!card.Badge){WebBorder(g,rect,Color.FromArgb(20,color),5);WebBorder(g,rect,Color.FromArgb(35,color),3);}WebBorder(g,rect,color,rect.Height<=22?1.2f:1.7f);if(!card.Badge)WebStatusParticles(g,card,time);
+            Rectangle rect=card.Bounds;Color color=WebFlash(card.Status,time);if(card.Role=="CHILD_HEADER"){WebText(g,card.Label,webMeta,WebLilac,new RectangleF(rect.Left,rect.Top,rect.Width-(card.HiddenCount>0?24:0),rect.Height));if(card.HiddenCount>0)Text(g,"+"+card.HiddenCount,webMeta,WebLilac,new RectangleF(rect.Right-23,rect.Top,23,rect.Height),StringAlignment.Far);return;}FillWebCard(g,rect);
+            bool focused = card.Role == "FOCUS";
+            bool project = card.Role == "PROJECT";
+            bool highlight = card.Status == "waiting" || card.Status == "test_failed" || card.Status == "finished";
+            Color rim = focused || highlight ? color : project ? Color.FromArgb(174,96,191) : Color.FromArgb(111,77,133);
+            if (focused || highlight) WebBorder(g,rect,Color.FromArgb(35,color),4);
+            WebBorder(g,rect,rim,focused ? 1.6f : 1f);
+            if (!card.Badge && (focused || project || highlight)) WebStatusParticles(g,card,time);
+            if (focused || project) {
+                Color highlightColor = focused ? Color.FromArgb(255,159,246) : Color.FromArgb(214,149,226);
+                using (var pen = new Pen(highlightColor,1.3f)) g.DrawLine(pen,rect.Left+7,rect.Top,rect.Left+(focused ? 39 : 24),rect.Top);
+            }
             if(card.Badge){Text(g,card.Label,webMeta,color,new RectangleF(rect.Left+4,rect.Top+1,rect.Width-8,rect.Height-2),StringAlignment.Center);return;}
             if(card.Role=="HOSTMODEL"){
-                if(card.Mixed){Text(g,WebHost(card.Host),webMeta,WebHeadingColor(time),new RectangleF(rect.Left+6,rect.Top,rect.Width-12,12),StringAlignment.Center);if(card.HiddenCount>0)Text(g,"+"+card.HiddenCount,webMeta,WebLilac,new RectangleF(rect.Right-28,rect.Top,21,12),StringAlignment.Far);Text(g,card.Label,webDenseName,White,new RectangleF(rect.Left+7,rect.Top+12,rect.Width-14,13));Text(g,card.Summary,webMeta,color,new RectangleF(rect.Left+7,rect.Top+24,rect.Width-14,12),StringAlignment.Center);return;}
-                Text(g,WebHost(card.Host),webName,WebHeadingColor(time),new RectangleF(rect.Left+6,rect.Top,rect.Width-12,16),StringAlignment.Center);
-                if(card.HiddenCount>0)Text(g,"+"+card.HiddenCount,webMeta,WebLilac,new RectangleF(rect.Right-28,rect.Top+1,21,13),StringAlignment.Far);
-                WebText(g,card.Label,webDenseName,White,new RectangleF(rect.Left+7,rect.Top+17,103,17));Text(g,card.Summary,webMeta,color,new RectangleF(rect.Left+111,rect.Top+18,96,15),StringAlignment.Far);return;
+                WebText(g,ModelHostTitle(card),webDenseName,WebHeadingColor,new RectangleF(rect.Left+6,rect.Top,rect.Width-12,13));
+                WebText(g,card.Label.Length>0?card.Label:card.Body,webDenseName,White,new RectangleF(rect.Left+6,rect.Top+12,rect.Width-12,13));
+                string detail=card.Label.Length>0?card.Body+" · "+card.Summary:card.Summary;
+                DrawWebModelDetail(g,detail,new RectangleF(rect.Left+6,rect.Top+23,rect.Width-12,13));return;
             }
             if(card.Role=="FOCUS"){
                 Text(g,card.Body,card.Dense?webDenseName:webMeta,WebLilac,new RectangleF(rect.Left+5,rect.Top+1,rect.Width-10,13),StringAlignment.Center);
@@ -1096,7 +1187,10 @@ namespace InterlinkedMaster
                         }
                         continue;
                     }
-                    string status=target.Status;if(from!=null&&WebRank(from.Status)<WebRank(status))status=from.Status;if(edge.Kind=="inference"&&!string.IsNullOrEmpty(edge.Status))status=edge.Status;Color color=WebFlash(status,time);PointF[] path=WebRoute(from,to);
+                    string status=target.Status;if(from!=null&&WebRank(from.Status)<WebRank(status))status=from.Status;if(edge.Kind=="inference"&&!string.IsNullOrEmpty(edge.Status))status=edge.Status;
+                    // Coordinator links indicate relationships and dispatch, independently of node execution.
+                    if(from!=null&&from.Role=="HOSTMODEL"||to!=null&&to.Role=="HOSTMODEL")status="idle";
+                    Color color=WebFlash(status,time);PointF[] path=WebRoute(from,to);
                     using(var pen=new Pen(Color.FromArgb(WebMoving(status)?32:18,color),3))g.DrawLines(pen,path);using(var pen=new Pen(color,2))g.DrawLines(pen,path);if(WebMoving(status))WebParticles(g,path,time,color,key.GetHashCode()&255);
                     if(edge.Kind=="inference"||edge.Kind=="bridge")DrawWebObservedPulse(g,path,Values.Obj(Values.Get(state,"ai")),edge);
                 }
@@ -1122,8 +1216,8 @@ namespace InterlinkedMaster
                 var row=resources.Find(delegate(Dictionary<string,object> item){return Values.Text(item,"id")==host;})??new Dictionary<string,object>();
                 string cpuText=HostTemperature(state,row,host=="local","cpu",fresh),gpuText=HostTemperature(state,row,host=="local","gpu",fresh);
                 double? load=fresh?WebMetric(Values.Obj(Values.Get(row,"gpuLoad")),100):null,used=fresh?WebMetric(Values.Obj(Values.Get(row,"vramUsed")),1125899906842624):null,total=fresh?WebMetric(Values.Obj(Values.Get(row,"vramTotal")),1125899906842624):null;
-                var rect=new Rectangle(index==0?16:246,370,214,94);using(var brush=new SolidBrush(Color.Black))g.FillRectangle(brush,rect);WebBorder(g,rect,WebPurple,1.6f);
-                Text(g,WebHost(host),webName,WebHeadingColor(time),new RectangleF(rect.Left+7,rect.Top+1,200,18),StringAlignment.Center);
+                var rect=new Rectangle(index==0?16:246,370,214,94);FillWebCard(g,rect);WebBorder(g,rect,Color.FromArgb(155,103,175),1f);
+                Text(g,WebHost(host),webName,WebHeadingColor,new RectangleF(rect.Left+7,rect.Top+1,200,18),StringAlignment.Center);
                 WebText(g,"CPU",webDenseName,WebLilac,new RectangleF(rect.Left+8,rect.Top+17,90,15));WebText(g,"GPU",webDenseName,WebLilac,new RectangleF(rect.Left+116,rect.Top+17,90,15));
                 DrawWebTemperature(g,cpuText,WebTemperatureBounds(rect,0));DrawWebTemperature(g,gpuText,WebTemperatureBounds(rect,1));
                 using(var pen=new Pen(WebPurple,1))g.DrawLine(pen,rect.Left+106,rect.Top+20,rect.Left+106,rect.Top+62);
@@ -1154,11 +1248,19 @@ namespace InterlinkedMaster
         private static PointF[] ProjectHubRoute(WebCard card){bool left=card.Bounds.Right<=240;float y=card.Bounds.Top+Math.Min(20,card.Bounds.Height/2);return new[]{new PointF(left?card.Bounds.Right:card.Bounds.Left,y),new PointF(left?180:300,y),new PointF(left?224:256,y<232?211:271),VioletBackAnchor};}
         internal static PointF[] WebModelHubRoute(string host){bool left=host=="local";return new[]{new PointF(left?123:353,322),new PointF(left?123:353,318),new PointF(left?172:308,318),new PointF(left?172:308,296),new PointF(left?210:270,296),VioletBackAnchor};}
         internal static PointF[] WebModelHostRoute(string host){float x=host=="local"?123:353;return new[]{new PointF(x,358),new PointF(x,370)};}
+        private static double WebArcOffset(int point, int arc, int seed, double time)
+        {
+            if (point == 0 || point == 9) return 0;
+            double primary = Math.Sin(point*2.7 + arc*1.8 + seed + time*8.5);
+            double secondary = Math.Sin(point*1.1 + seed + time*5);
+            return (primary + .4*secondary)*.96*Math.Sin(point*Math.PI/9);
+        }
+
         private void DrawWebElectric(Graphics g,PointF[] path,Color color,double time,int seed,bool moving,float width=3,float strength=1)
         {
             if(path.Length<2)return;using(var halo=new Pen(Color.FromArgb((int)(30*strength),color),width+4))g.DrawLines(halo,path);using(var pen=new Pen(Color.FromArgb((int)(210*strength),color),moving?width:1))g.DrawLines(pen,path);if(!moving)return;
-            double length=WebPathLength(path);if(length<=0)return;int arcs=webTrafficDensity>1.5?3:2,tick=(int)(time*14);
-            for(int n=0;n<arcs;n++){double head=(time*170+n*(length+40)/arcs+seed*37)%(length+40)-40,start=Math.Max(0,head),end=Math.Min(length,head+36);if(end<=start)continue;var points=new PointF[10];for(int j=0;j<points.Length;j++){double d=start+(end-start)*j/9;var point=PathPoint(path,d);var before=PathPoint(path,Math.Max(0,d-.2));var after=PathPoint(path,Math.Min(length,d+.2));double dx=after.X-before.X,dy=after.Y-before.Y,norm=Math.Sqrt(dx*dx+dy*dy),jitter=j==0||j==9?0:Math.Sin((j*17+tick*11+n*19+seed*7)*1.371)*2.5;if(norm<.001)norm=1;points[j]=new PointF(point.X-(float)(dy/norm*jitter),point.Y+(float)(dx/norm*jitter));}Color core=color==WebOrange?Color.FromArgb(255,244,217):Color.FromArgb(237,253,255);using(var pen=new Pen(Color.FromArgb((int)(175*strength),color),3))g.DrawLines(pen,points);using(var pen=new Pen(Color.FromArgb((int)(235*strength),core),.8f))g.DrawLines(pen,points);}
+            double length=WebPathLength(path);if(length<=0)return;int arcs=webTrafficDensity>1.5?2:1;
+            for(int n=0;n<arcs;n++){double head=(time*170+n*(length+40)/arcs+seed*37)%(length+40)-40,start=Math.Max(0,head),end=Math.Min(length,head+36);if(end<=start)continue;var points=new PointF[10];for(int j=0;j<points.Length;j++){double d=start+(end-start)*j/9;var point=PathPoint(path,d);var before=PathPoint(path,Math.Max(0,d-.2));var after=PathPoint(path,Math.Min(length,d+.2));double dx=after.X-before.X,dy=after.Y-before.Y,norm=Math.Sqrt(dx*dx+dy*dy),jitter=WebArcOffset(j,n,seed,time);if(norm<.001)norm=1;points[j]=new PointF(point.X-(float)(dy/norm*jitter),point.Y+(float)(dx/norm*jitter));}Color core=color==WebOrange?Color.FromArgb(255,244,217):Color.FromArgb(237,253,255);using(var pen=new Pen(Color.FromArgb((int)(175*strength),color),3))g.DrawLines(pen,points);using(var pen=new Pen(Color.FromArgb((int)(235*strength),core),.8f))g.DrawLines(pen,points);}
         }
         private static bool WebSegmentEntersCard(PointF a,PointF b,Rectangle rect){
             double enter=0,exit=1;double[] origin={a.X,a.Y},delta={b.X-a.X,b.Y-a.Y},minimum={rect.Left+.05,rect.Top+.05},maximum={rect.Right-.05,rect.Bottom-.05};
@@ -1208,14 +1310,32 @@ namespace InterlinkedMaster
             if (caption == null) return;
             Rectangle bounds = WebAnimationTitleBounds;
             int width = Math.Min(bounds.Width,(int)Math.Ceiling(g.MeasureString(caption,webDenseName).Width)+4);
-            g.FillRectangle(Brushes.Black,bounds.X+(bounds.Width-width)/2,bounds.Y,width,bounds.Height);
+            using (var face = new SolidBrush(Color.FromArgb(31,20,43)))
+                g.FillRectangle(face,bounds.X+(bounds.Width-width)/2,bounds.Y,width,bounds.Height);
             Text(g,caption,webDenseName,White,bounds,StringAlignment.Center);
+        }
+
+        private void DrawWebBackdrop(Graphics graphics)
+        {
+            if (!webBackdropLoaded) {
+                webBackdropLoaded = true;
+                using (var stream = typeof(Worker).Assembly.GetManifestResourceStream(WebBackdropResource)) {
+                    if (stream != null) {
+                        using (var image = new Bitmap(stream)) {
+                            if (image.Width == 480 && image.Height == 480)
+                                webBackdrop = new Bitmap(image);
+                        }
+                    }
+                }
+            }
+            if (webBackdrop != null) graphics.DrawImageUnscaled(webBackdrop,0,0);
         }
 
         private void DrawVioletWeb(Graphics g,Dictionary<string,object> state,Dictionary<string,object> config,double time)
         {
-            WebBorder(g,new Rectangle(8,10,464,462),WebPurple,2);using(var heading=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))WebText(g,"THIS-MACHINE RUNS VIOLET",heading,WebHeadingColor(time),new RectangleF(24,18,385,28));
-            var scene=BuildWebScene(state,config,time);UpdateWebTraffic(scene,time);var cards=LayoutWeb(scene,time);var modelCards=LayoutWebModels(scene,WebModelRoster(state),time);cards.AddRange(modelCards);foreach(var model in modelCards)foreach(var node in scene.Nodes)if(node.Kind=="reviewer"&&model.Nodes.Contains(node.Id))foreach(var card in cards)if(card.Role=="PROJECT")card.Nodes.Remove(node.Id);
+            DrawWebBackdrop(g);
+            WebBorder(g,new Rectangle(8,10,464,462),Color.FromArgb(126,70,152),1.1f);using(var heading=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))WebText(g,"THIS-MACHINE RUNS VIOLET",heading,WebHeadingColor,new RectangleF(24,18,385,28));
+            var scene=BuildWebScene(state,config,time);UpdateWebTraffic(scene,time);var cards=LayoutWeb(scene,time);var modelCards=ModelHostCards(state,time);cards.AddRange(modelCards);
             string observation=Values.Bool(state,"demo")?"DEMO":!SnapshotFresh(state)?"DATA STALE":scene.Partial||scene.Omitted>0?"PARTIAL":"";if(observation.Length>0)Text(g,observation,webMeta,Dim,new RectangleF(393,21,69,21),StringAlignment.Far);
             var saved=g.Save();g.SetClip(new Rectangle(10,48,460,320));DrawWebProjectAssociations(g,cards,time);DrawWebLinks(g,cards,scene,state,time);
             foreach(var model in modelCards)DrawWebElectric(g,WebModelHubRoute(model.Host),WebOrange,time,model.Host=="local"?0:1,WebMoving(model.Status));
@@ -1333,6 +1453,8 @@ namespace InterlinkedMaster
             int active=0;foreach(var project in projects)if(ProjectState(project)=="working")active++;
             string summary=fresh?(active>0?active+(active==1?" project active":" projects active"):"No active work"):"No live activity";
             Text(g,summary,small,fresh?RoomText:Dim,new RectangleF(262,254,198,34));
+            foreach(var card in ModelHostCards(state,time))
+                DrawCompactModel(g,card,new Rectangle(card.Host=="local"?18:340,106,122,56));
             DrawFocusProjects(g,projects,fresh);
             DrawFocusResources(g,state,fresh);
             DrawVioletStatus(g,state);
@@ -1608,7 +1730,7 @@ namespace InterlinkedMaster
             }
             return result;
         }
-        public void Dispose(){running=false;connectRequested=false;if(sensorSampler!=null)sensorSampler.Stop(1500);StopSensorBroker();frameReady.Set();usbFrameReady.Set();if(usbThread!=null&&usbThread.IsAlive)usbThread.Join(5000);if(sensorBrokerThread!=null&&sensorBrokerThread.IsAlive)sensorBrokerThread.Join(1500);if(usbThread==null)StopUsb();if(violetAtlas!=null)violetAtlas.Dispose();violetAnimations.Dispose();title.Dispose();roomFont.Dispose();mono.Dispose();small.Dispose();detail.Dispose();binaryFont.Dispose();temperatureLabel.Dispose();temperatureValue.Dispose();webName.Dispose();webDenseName.Dispose();webMeta.Dispose();webTitle.Dispose();webTemperature.Dispose();webBinary.Dispose();}
+        public void Dispose(){running=false;connectRequested=false;if(sensorSampler!=null)sensorSampler.Stop(1500);StopSensorBroker();frameReady.Set();usbFrameReady.Set();if(usbThread!=null&&usbThread.IsAlive)usbThread.Join(5000);if(sensorBrokerThread!=null&&sensorBrokerThread.IsAlive)sensorBrokerThread.Join(1500);if(usbThread==null)StopUsb();if(violetAtlas!=null)violetAtlas.Dispose();if(webBackdrop!=null)webBackdrop.Dispose();violetAnimations.Dispose();title.Dispose();roomFont.Dispose();mono.Dispose();small.Dispose();detail.Dispose();binaryFont.Dispose();temperatureLabel.Dispose();temperatureValue.Dispose();webName.Dispose();webDenseName.Dispose();webMeta.Dispose();webModelDetail.Dispose();webTitle.Dispose();webTemperature.Dispose();webBinary.Dispose();}
         internal static int SelfTest(string directory)
         {
             Directory.CreateDirectory(directory);using(var worker=new Worker()){
