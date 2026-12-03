@@ -69,14 +69,17 @@ def _checked(value):
     if not value:raise ctypes.WinError(ctypes.get_last_error())
     return value
 
-def run_process_tree(argv,*,cwd,env,stdout,stderr,stdin=None,on_started=None,on_poll=None):
+def run_process_tree(argv,*,cwd,env,stdout,stderr,stdin=None,on_started=None,on_poll=None,console_mode='private'):
     """Run a contained process tree; callback(pid) runs before user code resumes.
 
     stdout/stderr are already-open binary files owned by the caller. on_poll,
     when supplied, receives the active process count; it is useful for tests or
     a caller's cancellation signal. Exceptions terminate the entire job before
     returning control to the caller. No task/network/global settings are changed.
+    The default private console supports Stats CTRL_BREAK shutdown. Approved
+    checks use detached mode (no console); both modes retain the same owned job.
     """
+    if not isinstance(console_mode,str) or console_mode not in ('private','detached'):raise ValueError('Unknown console mode')
     if not isinstance(argv,(list,tuple)) or not argv or not all(isinstance(x,str) and '\0' not in x for x in argv):raise ValueError('Expected a nonempty argv string list without NUL')
     if not Path(argv[0]).is_absolute() or Path(argv[0]).suffix.lower()!='.exe':raise ValueError('Executable must be an absolute .exe path')
     if not Path(cwd).is_absolute():raise ValueError('Working directory must be absolute')
@@ -111,7 +114,10 @@ def run_process_tree(argv,*,cwd,env,stdout,stderr,stdin=None,on_started=None,on_
             # A private hidden console lets launch.py deliver CTRL_BREAK to its
             # Streamlit process group for graceful SQLite/application shutdown.
             # SW_HIDE above prevents an interactive console window appearing.
-            flags=0x00000004|0x00000400|0x00080000|0x00000010  # suspended, Unicode environment, extended startup, new console
+            # Console-less checks avoid conhost teardown being mistaken for a
+            # surviving child after an ordinary nonzero test exit. DETACHED_PROCESS
+            # changes console attachment only; job containment remains mandatory.
+            flags=0x00000004|0x00000400|0x00080000|(0x00000010 if console_mode=='private' else 0x00000008)
             _checked(k.CreateProcessW(argv[0],command_buffer,None,None,True,flags,environment,str(cwd),ctypes.byref(startup),ctypes.byref(process)))
             contained=BOOL();_checked(k.IsProcessInJob(process.hProcess,job,ctypes.byref(contained)))
             if not contained.value:raise RuntimeError('Created process was not assigned to the owned job')

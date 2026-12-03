@@ -20,6 +20,76 @@ namespace InterlinkedMaster {
   private static void Connection(Dictionary<string,object> state,DateTime when,object request=null){if(request==null)request=7;state["display"]=D("requestId",request,"desiredConnected",true,"status","connecting","errorCode","transport_failed");Values.Obj(state["coolerDisplay"])["connectionActivity"]=D("source","cooler_transport","phase","reconnecting","requestId",request,"observedAt",Utc(when));}
   private static void Interrupted(Dictionary<string,object> state,DateTime when,string reporter="local_task"){state["violet"]=D("connected",true,"stale",false,"activity","interrupted","reporter",reporter,"observedAt",Utc(when));}
   private static void Choice(Dictionary<string,object> state,DateTime now,string animation,string label){Need(new VioletAnimationSelector().Select(state,now,0,false).Animation==animation,label);}
+  private static void PlaybackClockChecks(DateTime now){
+   var state=State(now);
+   var selector=new VioletAnimationSelector();
+   var call=D("id","call-a","phase","request_pending","role","analysis","origin","assistant","phaseAt",Utc(now));
+   Ai(state,now,new object[0],new[]{call});
+   var first=selector.Select(state,now,10,false);
+   Need(first.Animation=="new_thinking"&&first.Tick(9)==0&&first.Tick(10)==0,"New playback starts on the first pose");
+   foreach(double elapsed in new[]{0.012,0.0341,0.0649,0.101}){
+    Need(Math.Abs(first.Tick(10+elapsed)-elapsed*30)<1e-10,"Irregular render time preserves fractional ticks at "+elapsed.ToString(CultureInfo.InvariantCulture)+" seconds");
+   }
+   call["id"]="call-b";
+   var handoff=selector.Select(state,now,10.5,false);
+   Need(handoff.Animation==first.Animation&&handoff.Source=="assistant:call-b"&&handoff.Started==first.Started,
+        "Another inference call can take over the same animation without rewinding");
+   call["role"]="reviewer";
+   var review=selector.Select(state,now,11,false);
+   Need(review.Animation=="new_reviewing"&&review.Tick(11)==0,"Changing from thinking to reviewing starts the new animation");
+   Voice(state,now,"browser_tts","speaking");
+   var browserVoice=selector.Select(state,now,12,false);
+   Voice(state,now,"windows_sapi","speaking");
+   var windowsVoice=selector.Select(state,now,12.5,false);
+   Need(browserVoice.Animation=="new_speaking"&&windowsVoice.Animation==browserVoice.Animation&&
+        windowsVoice.Source!=browserVoice.Source&&windowsVoice.Tick(12.5)==0,"A different voice playback source begins its own speaking loop");
+  }
+  private static void PoseCurveChecks(){
+   const double step=0.00001;
+   // The circular order is 2, 5, 7, 1. The 5 and 2 keys are both on rising slopes.
+   double slopeBefore=(5-VioletAnimationAssets.InterpolatePose(1,2,5,7,1-step))/step;
+   double slopeAfter=(VioletAnimationAssets.InterpolatePose(2,5,7,1,step)-5)/step;
+   Need(slopeBefore>0.1&&Math.Abs(slopeBefore-slopeAfter)<0.001,"A moving pose retains continuous velocity through an interior key");
+   slopeBefore=(2-VioletAnimationAssets.InterpolatePose(7,1,2,5,1-step))/step;
+   slopeAfter=(VioletAnimationAssets.InterpolatePose(1,2,5,7,step)-2)/step;
+   Need(slopeBefore>0.1&&Math.Abs(slopeBefore-slopeAfter)<0.001,"The curve joins the final and first segments of a moving loop smoothly");
+
+   foreach(double[] keys in new[]{new[]{-18.0,2.0,3.0,100.0},new[]{12.0,11.0,1.0,3.0},new[]{4.0,3.0,3.0,9.0}}){
+    Need(VioletAnimationAssets.InterpolatePose(keys[0],keys[1],keys[2],keys[3],0)==keys[1]&&
+         VioletAnimationAssets.InterpolatePose(keys[0],keys[1],keys[2],keys[3],1)==keys[2],"The pose lands exactly on its authored keys");
+    double last=keys[1];
+    for(int sample=1;sample<=100;sample++){
+     double value=VioletAnimationAssets.InterpolatePose(keys[0],keys[1],keys[2],keys[3],sample/100.0);
+     if(!(value>=Math.Min(keys[1],keys[2])&&value<=Math.Max(keys[1],keys[2])&&(value-last)*(keys[2]-keys[1])>=0))
+      throw new Exception("Pose overshot or reversed between neighboring keys");
+     last=value;
+    }
+   }
+   checks.Add("Rising, falling and held segments stay inside their authored motion range");
+  }
+  private static byte[] RenderPose(VioletAnimationAssets assets,string id,double tick){
+   using(var bitmap=new Bitmap(192,208))
+   using(var graphics=Graphics.FromImage(bitmap))
+   using(var encoded=new MemoryStream()){
+    graphics.Clear(Color.Black);
+    assets.Draw(graphics,id,tick,new Rectangle(0,0,bitmap.Width,bitmap.Height));
+    bitmap.Save(encoded,ImageFormat.Png);
+    return encoded.ToArray();
+   }
+  }
+  private static void RenderTimingChecks(VioletAnimationAssets assets){
+   const string loop="new_thinking",oneShot="new_success";
+   int loopLength=assets.FrameCount(loop);
+   Need(assets.FrameIndex(loop,loopLength+0.75)==0.75,"Fractional playback wraps at the exact sequence duration");
+   var sample=RenderPose(assets,loop,2.875);
+   Need(!System.Linq.Enumerable.SequenceEqual(sample,RenderPose(assets,loop,2.125)),"The renderer moves between two samples inside one 30 Hz tick");
+   Need(System.Linq.Enumerable.SequenceEqual(sample,RenderPose(assets,loop,loopLength+2.875)),"A wrapped loop renders the same fractional pose as its first cycle");
+   int oneShotLength=assets.FrameCount(oneShot);
+   int lastKey=oneShotLength-VioletAnimationAssets.Specifications[oneShot][1];
+   var hold=RenderPose(assets,oneShot,lastKey);
+   Need(System.Linq.Enumerable.SequenceEqual(hold,RenderPose(assets,oneShot,lastKey+0.75))&&
+        System.Linq.Enumerable.SequenceEqual(hold,RenderPose(assets,oneShot,oneShotLength*3.0)),"A one-shot holds its exact final artwork through the remaining interval and after playback");
+  }
   private static void LiveContracts(DateTime now){
    foreach(string channel in new[]{"microphone_capture","browser_tts","windows_sapi"}){var state=State(now);Voice(state,now,channel,channel=="microphone_capture"?"listening":"speaking");Choice(state,now,channel=="microphone_capture"?"new_listening":"new_speaking","Actual fresh voice source selects animation: "+channel);var summary=Values.Obj(Values.Obj(state["coolerDisplay"])["voiceActivity"]);var row=Values.Rows(summary["sources"])[0];row["phase"]=channel=="microphone_capture"?"speaking":"listening";Choice(state,now,"new_resting","Voice source cannot claim the opposite phase: "+channel);}
    foreach(string field in new[]{"origin","source","phase"}){var state=State(now);Voice(state,now);Values.Rows(Values.Obj(Values.Obj(state["coolerDisplay"])["voiceActivity"])["sources"])[0][field]="unverified";Choice(state,now,"new_resting","Unknown voice identity rejected: "+field);}
@@ -62,6 +132,7 @@ namespace InterlinkedMaster {
   private static bool Refuses(byte[] value){try{using(var s=new MemoryStream(value,false))using(var assets=VioletAnimationAssets.Load(s))return false;}catch(InvalidDataException){return true;}catch(EndOfStreamException){return true;}}
   [STAThread]private static int Main(string[] args){try{
    if(args.Length!=1)throw new ArgumentException("Isolated output directory required.");string output=Path.GetFullPath(args[0]);if(Directory.Exists(output))throw new IOException("Preserve previous checks; use absent output.");Directory.CreateDirectory(output);
+   PoseCurveChecks();
    var watch=Stopwatch.StartNew();byte[] data=Resource();using(var stream=new MemoryStream(data,false))using(var assets=VioletAnimationAssets.Load(stream)){
     watch.Stop();double loadMs=watch.Elapsed.TotalMilliseconds;Need(assets.Count==14,"Exactly fourteen embedded animations load");int frames=0;var steady=Stopwatch.StartNew();
     foreach(var pair in VioletAnimationAssets.Specifications){string id=pair.Key;int count=pair.Value[0];Need(assets.FrameCount(id)==count,"Reviewed frame count: "+id);Need(assets.FrameIndex(id,-1)==0,"Negative playback clamps: "+id);Need(assets.FrameIndex(id,count-1)==count-1,"Last frame retained: "+id);Need(assets.FrameIndex(id,count)==(pair.Value[2]==1?count-1:0),"Exact wrap or one-shot hold: "+id);Need(assets.FrameIndex(id,count*4+3)==(pair.Value[2]==1?count-1:3),"Repeated duration playback: "+id);
@@ -69,6 +140,7 @@ namespace InterlinkedMaster {
       a.Clear(Color.Black);b.Clear(Color.Black);b.FillRectangle(Brushes.Lime,233,281,15,15);assets.Draw(a,id,tick,new Rectangle(166,187,148,160));assets.Draw(b,id,tick,new Rectangle(166,187,148,160));for(int y=282;y<=294;y++)for(int x=234;x<=246;x++)if(black.GetPixel(x,y)!=bright.GetPixel(x,y))throw new Exception("Hidden endpoint leaked: "+id+"/"+tick);frames++;
      }
     }steady.Stop();Need(frames==678,"All 678 native frames occlude the hidden endpoint");
+    RenderTimingChecks(assets);
     File.WriteAllText(Path.Combine(output,"timing.json"),new JavaScriptSerializer().Serialize(D("assetLoadMs",loadMs,"nativeDrawCount",frames*2,"totalDrawMs",steady.Elapsed.TotalMilliseconds,"averageDrawMs",steady.Elapsed.TotalMilliseconds/(frames*2),"hardwareAccessed",false)));
    }
    var corrupt=(byte[])data.Clone();corrupt[0]^=1;Need(Refuses(corrupt),"Invalid resource magic rejected");corrupt=(byte[])data.Clone();corrupt[5]=255;corrupt[6]=255;corrupt[7]=255;corrupt[8]=127;Need(Refuses(corrupt),"Oversized metadata refused before decoding");var extra=new byte[data.Length+1];Buffer.BlockCopy(data,0,extra,0,data.Length);Need(Refuses(extra),"Trailing resource bytes rejected");var shortData=new byte[data.Length-1];Buffer.BlockCopy(data,0,shortData,0,shortData.Length);Need(Refuses(shortData),"Truncated resource rejected");corrupt=(byte[])data.Clone();corrupt[corrupt.Length-30]^=1;Need(Refuses(corrupt),"Corrupt PNG hash rejected before GDI decode");
@@ -91,7 +163,7 @@ namespace InterlinkedMaster {
    selector=new VioletAnimationSelector();state=State(now);selector.Select(state,now,0,false);Need(selector.Select(state,now,.1,true).Animation=="new_greeting","First acknowledged stream may greet");Need(selector.Select(state,now.AddSeconds(3),3.1,true).Animation=="new_resting","Established stream cannot replay greeting");
    selector=new VioletAnimationSelector();state=State(now);selector.Select(state,now,0,false);for(int i=0;i<300;i++){var t=now.AddMilliseconds(i+1);state=State(t);Graph(state,t,"turn_finished","task-"+i);selector.Select(state,t,(i+1)/1000.0,false);}Need(selector.ConsumedCount<=256,"Terminal identity memory remains bounded");
    var old=now.AddMilliseconds(1);state=State(now.AddSeconds(1));Graph(state,old,"turn_finished","task-0");var after=selector.Select(state,now.AddSeconds(1),1,false);Need(after.Source.IndexOf("task-0",StringComparison.Ordinal)<0,"Overflow watermark suppresses evicted terminal replay");
-   LiveContracts(now);
+   PlaybackClockChecks(now);LiveContracts(now);
    File.WriteAllText(Path.Combine(output,"report.json"),new JavaScriptSerializer().Serialize(D("format","interlinked-violet-animation-tests-v1","status","PASS","checks",checks,"hardwareAccessed",false,"installedFilesChanged",false)));
    Console.WriteLine("VIOLET_ANIMATION_CHECKS_PASS "+checks.Count);return 0;
   }catch(Exception ex){Console.Error.WriteLine(ex.ToString());return 1;}}

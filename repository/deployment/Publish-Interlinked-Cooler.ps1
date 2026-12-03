@@ -16,10 +16,12 @@ if([IO.Path]::GetFullPath($PSScriptRoot)-ine ($workspace+'\repository\deployment
 if(-not ([IO.Path]::GetFullPath($ManifestPath)).StartsWith($workspace+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Publication plan must be in the source workspace.'}
 $context=[pscustomobject]@{Workspace=$workspace;Kit=$kit;ClientFileCount=52;
  FetchBaseline=@{ClientSealSha256='117fae5878f268778f32cda9ff4cbab2641ed6b8f06d2b9ee9cfd42fa810dfb6';
-               LauncherSha256='2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9';
+               LauncherSha256='f3e16d492e2d801ea820fd2d71a7e7613dd71176edd74e92f2d1f0971c8088cf';
+               PreviousLauncherSha256='2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9';
                BaseSha256='973753cc6e3104f49a31a8a627f17d1b0a8044b2c5a621d6c2726d4f11bf8643'};
  ClientSealSha256='362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc';
- Pins=@{'magix_projects.py'='0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f';
+ PreviousLauncherSha256='0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f';
+ Pins=@{'magix_projects.py'='2ecea86d60f182e1e0d96e182ccc0dbe3d92af25f7f6e65a5f17cc3eaf589023';
         'magix_workspace.py'='c60fb2559a90a2301aa3d741c1d2e676e5ed90559fb40a63e27ef83d75f697aa';
         'MAGIX-All-Projects-Index.json'='bccb71983d23a3baa88926aca4d14fe6ce95d003e46e1d3d696350e47b746a83'}}
 $engine=Join-Path $PSScriptRoot 'Interlinked-Cooler-Publication.psm1'

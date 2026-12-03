@@ -89,19 +89,20 @@ function Assert-DesktopObjectKeys($Object,[string[]]$Keys) {
 function Assert-DesktopGuiSeal($Context,$Seal,[hashtable]$Prospective) {
     Assert-DesktopObjectKeys $Seal @('format','files','auditSha256')
     $names=@('interlinked_gui.py','web/index.html','web/app.js','web/style.css')
-    if($Prospective -and $Seal.format -cne 'interlinked-gui-checksums-v10'){
-        throw 'The history release requires an exact twenty-six-file v10 GUI seal.'
+    if($Prospective -and $Seal.format -cne 'interlinked-gui-checksums-v11'){
+        throw 'The context release requires an exact twenty-eight-file v11 GUI seal.'
     }
-    if($Seal.format -cin @('interlinked-gui-checksums-v2','interlinked-gui-checksums-v3','interlinked-gui-checksums-v4','interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){
+    if($Seal.format -cin @('interlinked-gui-checksums-v2','interlinked-gui-checksums-v3','interlinked-gui-checksums-v4','interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){
         $names+=@('interlinked_controller.py','interlinked_hub.py','interlinked_mw5.py')
-        if($Seal.format -cin @('interlinked-gui-checksums-v3','interlinked-gui-checksums-v4','interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){$names+=@('interlinked_master.py','master_hook.py','master_bridge.py')}
-        if($Seal.format -cin @('interlinked-gui-checksums-v4','interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){$names+=@('interlinked_jobs.py')}
-        if($Seal.format -cin @('interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){$names+=@('interlinked_buddy.py')}
-        if($Seal.format -cin @('interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){$names+=@('interlinked_stats.py','interlinked_stats_process.py')}
-        if($Seal.format -cin @('interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){$names+=@('interlinked_configuration.py')}
-        if($Seal.format -cin @('interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){$names+=@('interlinked_ai.py','interlinked_ai_node.py','interlinked_ai_workspaces.py')}
-        if($Seal.format -cin @('interlinked-gui-checksums-v9','interlinked-gui-checksums-v10')){$names+=@('interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py')}
-        if($Seal.format -ceq 'interlinked-gui-checksums-v10'){$names+=@('interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v3','interlinked-gui-checksums-v4','interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_master.py','master_hook.py','master_bridge.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v4','interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_jobs.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v5','interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_buddy.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v6','interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_stats.py','interlinked_stats_process.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v7','interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_configuration.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v8','interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_ai.py','interlinked_ai_node.py','interlinked_ai_workspaces.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v9','interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py')}
+        if($Seal.format -cin @('interlinked-gui-checksums-v10','interlinked-gui-checksums-v11')){$names+=@('interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py')}
+        if($Seal.format -ceq 'interlinked-gui-checksums-v11'){$names+=@('interlinked_ai_context.py','web/ai_context.js')}
     } elseif($Seal.format -ceq 'interlinked-gui-checksums-v1'){
     } else {throw 'Unknown GUI seal format.'}
     Assert-DesktopObjectKeys $Seal.files $names
@@ -183,9 +184,12 @@ function Assert-DesktopBaseline($Context,[switch]$AfterMigration) {
     Assert-DesktopOrdinary $sealPath
     $actualSeal=Get-DesktopDigest $sealPath
     $pins=$Context.Pins
+    $previousLauncher=$Context.PSObject.Properties['PreviousLauncherSha256']
+    $alternateLauncher=if($previousLauncher){$previousLauncher.Value}
     $fetchBaseline=$Context.PSObject.Properties['FetchBaseline']
     if(-not $migration -and $fetchBaseline -and $actualSeal -ceq $fetchBaseline.Value.ClientSealSha256){
         $pins=$pins.Clone()
+        $alternateLauncher=$fetchBaseline.Value['PreviousLauncherSha256']
         $pins['magix_projects.py']=$fetchBaseline.Value.LauncherSha256
         $pins['magix_workspace.py']=$fetchBaseline.Value.BaseSha256
     }elseif($actualSeal -cne $Context.ClientSealSha256){throw 'Original client seal differs.'}
@@ -193,7 +197,9 @@ function Assert-DesktopBaseline($Context,[switch]$AfterMigration) {
         $path=Join-DesktopSafe $Context.Kit $name
         Assert-DesktopOrdinary $path
         $expected=if($AfterMigration -and $migration -and $name -ceq 'magix_projects.py'){$migration.afterSha256}else{$pins[$name]}
-        if((Get-DesktopDigest $path) -cne $expected){throw ('Accepted dependency differs: '+$name)}
+        $actual=Get-DesktopDigest $path
+        if(-not $migration -and $name -ceq 'magix_projects.py' -and $actual -ceq $alternateLauncher){continue}
+        if($actual -cne $expected){throw ('Accepted dependency differs: '+$name)}
     }
     $seal=Read-DesktopJson $sealPath
     if($seal.format -cne 'project-library-client-checksums-v1' -or @($seal.files).Count -ne $Context.ClientFileCount){throw 'Original client seal schema/count differs.'}

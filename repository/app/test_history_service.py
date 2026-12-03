@@ -73,7 +73,7 @@ class ServiceTests(unittest.TestCase):
         self.calibrate()
         row=self.wait_chat(self.ai.chat({'text':'PRIVATE_HISTORY_CANARY','historyEnabled':True,'model':'fixture'}))
         row['messages'][-1]['content']='PRIVATE_DERIVED_ANSWER'
-        row=self.wait_chat(self.ai.chat({'text':'A fresh question','historyEnabled':True,'historyProject':'other','conversationId':row['id']}))
+        row=self.wait_chat(self.ai.chat({'text':'A fresh question','historyEnabled':True,'historyProject':'other','conversationId':row['id'],'model':'fixture'}))
         sent=self.ai.nodes['local'].calls[-1][0]
         self.assertNotIn('PRIVATE_DERIVED_ANSWER',json.dumps(sent))
     def test_handoff_has_exact_note_and_sources_and_no_model_call(self):
@@ -108,7 +108,7 @@ class ServiceTests(unittest.TestCase):
         self.history.post('exclude',{'id':prepared['id'],'generation':generation,'enabled':False})
         self.assertIsNotNone(self.history.store.source(self.record['id']))
     def test_unapproved_profile_cannot_answer(self):
-        with self.assertRaisesRegex(ValueError,'Calibrate'):self.history.answer([{'role':'user','content':'hello'}])
+        with self.assertRaisesRegex(ValueError,'(?i)calibrate'):self.history.answer([{'role':'user','content':'hello'}])
     def test_changed_runtime_revokes_profile(self):
         self.calibrate()
         self.assertFalse(self.history.profile_matches({'host':'local','digest':'a'*64},{'runtime':{'version':'changed'}}))

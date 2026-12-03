@@ -12,6 +12,11 @@ This is a source snapshot of an existing installation. Several helpers deliberat
 
 - **AI workspace:** source support for calibrated local-model routing, approved project context, isolated workers with independent review, paired MSI nodes, and image/audio/voice controls. See the [AI workspace guide](repository/app/AI-WORKSPACE.md). Package testing, installation, MSI pairing and live microphone acceptance are separate checks.
 
+- **StarNet connector:** explicit CLI handoffs for approved project copies and verified library-catalog data. It uses the existing StarNet station, retains operation and run receipts, and leaves checks, review, application and MSI save as separate outcomes. See the [StarNet integration guide](repository/starnet/README.md). The connector does not automatically start a station or change agent permissions.
+
+- **History storage:** the workstation selects an owned private store and verifies its dependencies. The migration tool prepares a plan, applies it under the History writer locks and records the result for recovery. See the [storage and migration guide](repository/app/HISTORY-STORAGE.md).
+- **Violet cooler releases:** the [Violet 1.2.0 release](https://github.com/bug220r-lab/interlinked/releases/tag/violet-cooler-worker-v1.2.0) contains the versioned worker, artwork and rebuild instructions. Its display distinguishes observed model residency from queued or running requests on each host.
+
 - **Library host:** publishes selected local files through an owned read-only SMB library. Same-volume hardlinks avoid a second payload copy; the active SQLite database receives a consistent snapshot.
 - **Working cache:** fetches selected project files, records edits and deletions in a version, verifies saved content, and releases only an explicitly confirmed owned cache.
 - **Host jobs:** starts an explicit, limited scheduled task for code within the managed cache. A Windows Job Object contains ordinary process descendants and the cache lock remains held until they finish.

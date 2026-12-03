@@ -1,7 +1,7 @@
 # Violet live animation observations
 
 The native renderer selects all fourteen packaged animations from observed
-activity. The artwork and 30 Hz compositor are unchanged. These additions are
+activity. The artwork and 30 Hz compositor are unchanged. All three selectable cooler layouts — Command Deck, Violet Web and Violet Focus — share this selection; no layout adds, removes or retimes a packaged animation. These additions are
 display observations; polling cannot start capture, playback, model work or USB
 recovery.
 

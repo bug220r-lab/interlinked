@@ -16,7 +16,7 @@ import time
 import uuid
 
 import interlinked_configuration as config
-from interlinked_history_runtime import load_dependencies
+from interlinked_history_runtime import load_dependencies, history_root
 
 HEX = re.compile(r'^[a-f0-9]{64}$')
 CHUNK = 4 * 1024 * 1024
@@ -301,7 +301,7 @@ class HistoryController:
         from interlinked_history_store import HistoryStore
         self.ai = ai
         if root is None:
-            root = Path(ai.runtime.state) / 'history-test' if ai.runtime.demo else Path(os.environ['LOCALAPPDATA']) / 'INTERLINKED' / 'History'
+            root = Path(ai.runtime.state) / 'history-test' if ai.runtime.demo else history_root()
         self.root = config.ordinary(Path(root).absolute(), missing=True)
         self.root.mkdir(parents=True, exist_ok=True)
         self.store = HistoryStore(self.root / 'replica', role='replica')
@@ -911,49 +911,165 @@ class HistoryController:
             selected.append(dict(source, excerpt=excerpt, citation=len(selected)+1))
         return base, selected
 
-    def answer(self, messages, model_id=None, host=None, project='', history_enabled=True, cancel=None):
-        model = self.choose_model(model_id, host)
-        query = next((x['content'] for x in reversed(messages) if x['role'] == 'user'), '')
+    def routing_candidates(self, snapshot, request_bytes=0):
+        """Trusted provider: History's independent qualification is a hard floor."""
+        candidates = []
+        for value in self.ai.models(request_bytes=request_bytes, purpose='history_v1', settings_snapshot=snapshot):
+            if not value.get('eligible') or value.get('contextError'):
+                continue
+            inventory = self.ai.hosts[value['host']].get('inventory') or {}
+            if not self.profile_matches(value, inventory):
+                continue
+            fingerprint = self.ai.qualification(value, inventory, response_profile='history_v1', settings_snapshot=snapshot)
+            need(fingerprint['contextTokens'] == 16384 and fingerprint['responseTokens'] == 4096,
+                 'History requires its exact reviewed 16384/4096 profile.')
+            history = self.profiles[self._profile_key(fingerprint)]
+            model = copy.deepcopy(value)
+            # models(purpose=history_v1) supplies only exact-profile capability
+            # trials. Ordinary-context coding/tools trials must never be copied.
+            model.setdefault('verified', {})['text'] = True
+            model.setdefault('scores', {})['text'] = history['passedCases'] / history['cases']
+            model.setdefault('trials', {})['text'] = copy.deepcopy(history)
+            model['qualificationFingerprint'] = fingerprint
+            model['historyQualified'] = True
+            candidates.append(model)
+        return candidates
+
+    def answer(self, messages, model_id=None, host=None, project='', history_enabled=True, cancel=None,
+               *, routing_body=None, settings_snapshot=None, deadline=None, activity=None, on_selected=None):
+        started = time.monotonic()
+        cancel = cancel or threading.Event()
+        snapshot = copy.deepcopy(settings_snapshot or self.ai.settings_value())
+        deadline = deadline if deadline is not None else started + snapshot['value']['queueSeconds'] + snapshot['value']['requestSeconds'] + 30
+        body = dict(routing_body or {})
+        if model_id is not None: body['model'] = model_id
+        if host is not None: body['host'] = host
+        mode = body.get('routingMode', 'balanced')
+        need(mode in ('balanced', 'fast', 'best_quality'), 'Choose Balanced, Fast, or Best quality.')
+        query_index = max((i for i, item in enumerate(messages) if item.get('role') == 'user'), default=-1)
+        need(query_index >= 0, 'History chat requires a user message.')
+        query = messages[query_index]['content']
+        # Prior dialogue is bounded by the shared classifier. Retrieved chunks,
+        # citations, tools, system instructions and media never enter this list.
+        classifier_history = [dict(role=item['role'], content=item['content'])
+                              for item in messages[:query_index]
+                              if item.get('role') in ('user', 'assistant') and isinstance(item.get('content'), str)]
+        self.ai._routing_guard(snapshot, cancel, deadline)
         policy = self.store.status() if history_enabled else None
         prepared, sources = self.compose(messages, query, project, history_enabled)
         need(not history_enabled or policy == self.store.status(), 'History changed while preparing context; ask again.')
-        result = self.ai.infer(model, prepared, cancel_event=cancel, response_profile='history_v1')
+        request_bytes = len(('\n'.join(item.get('content', '') for item in prepared) + '[]').encode('utf-8'))
+        provider = lambda: self.routing_candidates(snapshot, request_bytes)
+        model, routing = self.ai.select_for_request({'text'}, body, query,
+            messages=classifier_history, request_messages=prepared, request_tools=None,
+            purpose='history_v1', candidate_provider=provider, cancel_event=cancel,
+            settings_snapshot=snapshot, deadline=deadline, activity=activity)
+        self.ai._routing_guard(snapshot, cancel, deadline)
+        need(not history_enabled or policy == self.store.status(), 'History changed during model selection; ask again.')
+        # The caller persists this exact decision before answer inference. A
+        # restarted uncertain request remains interrupted, never automatically replayed.
+        if on_selected is not None: on_selected(model, routing)
+        metrics = {}
+        result = self.ai.infer(model, prepared, cancel_event=cancel, settings_snapshot=snapshot,
+            response_profile='history_v1', deadline=deadline, activity=activity, metrics=metrics)
+        self.ai._routing_guard(snapshot, cancel, deadline)
         need(not history_enabled or policy == self.store.status(), 'History changed during inference; the outdated answer was discarded.')
         need(bool(result.get('content', '').strip()), 'History model returned an empty answer.')
-        return dict(content=result['content'], sources=sources, model=model)
+        routing['answerMetrics'] = metrics
+        routing['totalSeconds'] = time.monotonic() - started
+        return dict(content=result['content'], sources=sources, model=model, routingDecision=routing)
 
     def chat(self, body):
         need(not body.get('attachments'), 'History chat currently accepts text; turn history off to use media.')
         text = body.get('text')
         need(isinstance(text, str) and 0 < len(text) <= 24000, 'Enter up to 24,000 characters.')
+        mode = body.get('routingMode', 'balanced')
+        need(mode in ('balanced', 'fast', 'best_quality'), 'Choose Balanced, Fast, or Best quality.')
         cid = body.get('conversationId') or uuid.uuid4().hex
         need(re.fullmatch('[a-f0-9]{32}', cid), 'Invalid conversation identity.')
         project = body.get('historyProject', '')
         need(isinstance(project, str) and len(project) <= 200, 'Invalid history project.')
-        # Policy fingerprint resets model context after exclusions or generation changes.
+        snapshot = copy.deepcopy(self.ai.settings_value())
+        checkpoint = getattr(self.ai, '_chat_request_checkpoint', None)
         scope = hashlib.sha256(encoded(dict(project=project, state=self.store.status(), exclusions=self.store.exclusions()))).hexdigest()
         with self.ai.lock:
             row = self.ai.conversations.setdefault(cid, dict(id=cid, title=text[:60], status='idle', messages=[]))
             need(row['status'] not in ('queued', 'running'), 'Conversation already has an active request.')
+            choice = dict(mode='manual', host=body.get('host'), model=body['model']) if body.get('model') else dict(mode='auto')
+            previous_choice = row.get('selectionIdentity')
+            if previous_choice is None and row['messages']:
+                old_manual = row.get('manualOverride') or {}
+                old_model = row.get('model') or {}
+                if old_manual.get('model'):
+                    previous_choice = dict(mode='manual', host=old_manual.get('host'), model=old_manual['model'])
+                elif row.get('routingMode'):
+                    previous_choice = dict(mode='auto')
+                elif old_model.get('id'):
+                    previous_choice = dict(mode='manual', host=old_model.get('host'), model=old_model['id'])
+                else:
+                    previous_choice = dict(mode='legacy_unknown')
+            need(previous_choice is None or previous_choice == choice,
+                 'Model selection changed; use a separate Auto or exact manual conversation.')
+            row['selectionIdentity'] = choice
             if not row.get('historyOrigin') or row.get('historyScope') != scope or body.get('historyContextReset'):
                 row['contextStart'] = len(row['messages'])
-            row.update(historyOrigin=True, historyScope=scope, status='queued', error=None)
+            row.update(historyOrigin=True, historyScope=scope, status='queued', error=None,
+                model=None, routingMode=mode, routingPhase='pending', routingDecision=None,
+                manualOverride={key: body[key] for key in ('host', 'model', 'digest') if key in body})
             row['messages'].append(dict(role='user', content=text))
             self.ai.write(self.ai.root / 'conversations' / (cid + '.json'), row)
+            if checkpoint is not None: checkpoint(body, row)
             cancel = self.ai.cancels[cid] = threading.Event()
+            activity = self.ai._activity_start('assistant', 'history-chat:' + cid)
+            activity['role'] = 'analysis'
         def run():
+            deadline = time.monotonic() + snapshot['value']['queueSeconds'] + snapshot['value']['requestSeconds'] + 30
             try:
-                row['status'] = 'running'
-                messages = [dict(role=m['role'], content=m['content']) for m in row['messages'][row.get('contextStart', 0):]]
-                result = self.answer(messages, body.get('model'), body.get('host'), project, cancel=cancel)
-                row['messages'].append(dict(role='assistant', content=result['content'], sources=result['sources'], historyDerived=True))
-                row.update(status='completed', model=result['model'])
+                with self.ai.lock:
+                    self.ai._routing_guard(snapshot, cancel, deadline)
+                    row.update(status='running', routingPhase='classifying')
+                    self.ai.write(self.ai.root / 'conversations' / (cid + '.json'), row)
+                    if checkpoint is not None: checkpoint(body, row)
+                    messages = [dict(role=m['role'], content=m['content']) for m in row['messages'][row.get('contextStart', 0):]]
+                def selected(model, routing):
+                    with self.ai.lock:
+                        self.ai._routing_guard(snapshot, cancel, deadline)
+                        row.update(model=copy.deepcopy(model), routingDecision=copy.deepcopy(routing), routingPhase='selected')
+                        self.ai.write(self.ai.root / 'conversations' / (cid + '.json'), row)
+                        if checkpoint is not None: checkpoint(body, row)
+                result = self.answer(messages, body.get('model'), body.get('host'), project, cancel=cancel,
+                    routing_body=body, settings_snapshot=snapshot, deadline=deadline, activity=activity, on_selected=selected)
+                with self.ai.lock:
+                    row['messages'].append(dict(role='assistant', content=result['content'], sources=result['sources'],
+                        historyDerived=True, routingDecision=result['routingDecision']))
+                    row.update(status='completed', model=result['model'], routingDecision=result['routingDecision'])
             except Exception as exc:
-                row.update(status='cancelled' if cancel.is_set() else 'failed', error=str(exc)[:300])
+                with self.ai.lock:
+                    row.update(status='cancelled' if cancel.is_set() else 'failed', error=str(exc)[:300])
             finally:
-                self.ai.write(self.ai.root / 'conversations' / (cid + '.json'), row)
+                try:
+                    with self.ai.lock:
+                        self.ai.write(self.ai.root / 'conversations' / (cid + '.json'), row)
+                        if checkpoint is not None: checkpoint(body, row)
+                except Exception:
+                    self.ai._activity_finish(activity['flowId'], 'failed', 'unavailable')
+                    raise
+                self.ai._activity_finish(activity['flowId'], 'result_ready' if row['status'] == 'completed' else row['status'],
+                                         'ready' if row['status'] == 'completed' else 'unavailable')
                 self.ai.event('conversation', id=cid, status=row['status'])
-        thread = threading.Thread(target=run, daemon=True); self.ai.threads.append(thread); thread.start()
+        thread = threading.Thread(target=run, daemon=True); self.ai.threads.append(thread)
+        try:
+            thread.start()
+        except Exception as exc:
+            try:
+                with self.ai.lock:
+                    if thread.ident is None and thread in self.ai.threads: self.ai.threads.remove(thread)
+                    row.update(status='failed', error='History request thread did not start: ' + str(exc)[:200])
+                    self.ai.write(self.ai.root / 'conversations' / (cid + '.json'), row)
+                    if checkpoint is not None: checkpoint(body, row)
+            finally:
+                self.ai._activity_finish(activity['flowId'], 'failed', 'unavailable')
+            raise
         return copy.deepcopy(row)
 
     def gateway_models(self):

@@ -1,6 +1,9 @@
 """Isolated coordinator tests; no installed models, projects or network calls."""
 import copy
+import ctypes
+import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +11,7 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import interlinked_ai as ai
@@ -86,6 +90,89 @@ class CoordinatorTests(unittest.TestCase):
             service = ai.AIService(SimpleNamespace(state=Path(tmp),kit=Path(tmp),demo=True))
             self.assertFalse(service.nodes)
             service.close()
+
+
+@unittest.skipUnless(os.name == 'nt', 'Windows path attribute contract')
+class StartupPathTests(unittest.TestCase):
+    def startup(self, target_name, native_attributes):
+        """Real coordinator initialization with fixture-only paths and no workers."""
+        node = ai.companion('interlinked_ai_node')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = SimpleNamespace(state=root/'state', kit=root/'kit', demo=False)
+            state = runtime.state/'ai'; state.mkdir(parents=True)
+            (state/'owner.json').write_text(json.dumps(dict(format='interlinked-ai-owner-v1',
+                kit=str(runtime.kit), demo=False)))
+            interpreter = root/'transport.exe'; interpreter.write_bytes(b'fixture interpreter; never executed')
+            identity = dict(computer='FIXTURE', sid='fixture')
+            transport = state/'transport-runtime.json'
+            transport.write_text(json.dumps(dict(format='interlinked-ai-transport-v1',
+                identity=identity, python=str(interpreter), sha256=hashlib.sha256(interpreter.read_bytes()).hexdigest())))
+            target = dict(transport=transport, interpreter=interpreter, ancestor=state)[target_name]
+            original_lstat = os.lstat
+            original_dll = ctypes.WinDLL
+            native = original_dll('kernel32', use_last_error=True)
+            real_query = native.GetFileAttributesW
+            real_query.argtypes = [ctypes.c_wchar_p]; real_query.restype = ctypes.c_uint32
+
+            def matches(path):
+                return os.path.normcase(str(path).removeprefix('\\\\?\\')) == os.path.normcase(str(target))
+            def lstat(path):
+                value = original_lstat(path)
+                if matches(path):
+                    return SimpleNamespace(st_mode=value.st_mode, st_nlink=value.st_nlink,
+                        st_file_attributes=value.st_file_attributes | 0x40000)
+                return value
+            class Query:
+                def __call__(self, path):
+                    if matches(path) and native_attributes == 0xffffffff:
+                        ctypes.set_last_error(5)
+                    return native_attributes if matches(path) else real_query(path)
+            query = Query()
+            class Kernel:
+                GetFileAttributesW = query
+                def __getattr__(self, name): return getattr(native, name)
+            def dll(name, *args, **kwargs):
+                return Kernel() if name.lower() == 'kernel32' else original_dll(name, *args, **kwargs)
+
+            with mock.patch.object(node, 'current_identity', return_value=identity), \
+                 mock.patch.object(node, 'LocalNode', FakeNode), \
+                 mock.patch.object(node, 'TRANSPORT', None), \
+                 mock.patch.object(ai.threading, 'Thread'), \
+                 mock.patch.object(ctypes, 'WinDLL', side_effect=dll), \
+                 mock.patch.object(os, 'lstat', side_effect=lstat), \
+                 mock.patch.object(Path, 'lstat', new=lstat):
+                service = ai.safe_service(runtime, None, None)
+                try:
+                    return service.observation_summary(), service.get('state', {}), service.cooler_resources(), str(target)
+                finally:
+                    service.close()
+
+    def test_ordinary_ea_transport_interpreter_and_ancestor_allow_ai_startup(self):
+        for name, attributes in [('transport', 0x20), ('interpreter', 0x20), ('ancestor', 0x10)]:
+            with self.subTest(path=name):
+                observation, state, resources, target = self.startup(name, attributes)
+                self.assertTrue(observation['available'], state.get('error'))
+                self.assertTrue(state['available'])
+                self.assertEqual([r['id'] for r in resources], ['local', 'msi'])
+                self.assertTrue(all(r['gpuLoad']['value'] is None for r in resources))
+
+    def test_real_unsafe_attributes_fail_closed_with_exact_path_diagnostic(self):
+        for attributes in (0x420, 0x1020, 0x40020, 0x400020):
+            with self.subTest(attributes=hex(attributes)):
+                observation, state, resources, target = self.startup('transport', attributes)
+                self.assertFalse(observation['available'])
+                self.assertEqual(resources, [])
+                self.assertIn('Linked or offline node paths are refused', state['error'])
+                self.assertIn(target, state['error'])
+                self.assertNotIn(target, json.dumps(observation))
+
+    def test_failed_attribute_query_is_unavailable_with_exact_path_diagnostic(self):
+        observation, state, resources, target = self.startup('transport', 0xffffffff)
+        self.assertFalse(observation['available'])
+        self.assertEqual(resources, [])
+        self.assertIn(target, state['error'])
+        self.assertNotIn(target, json.dumps(observation))
 
 
 if __name__ == '__main__': unittest.main()

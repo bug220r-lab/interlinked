@@ -22,7 +22,7 @@ The private `.handoff` package contains selected evidence and a continuation sum
 
 | Need | Location and method |
 | --- | --- |
-| Source and reviewed tests | This Git checkout, with origin at the existing private GitHub repository. Authenticate on THIS-MACHINE when needed. Never copy MSI authentication stores. |
+| Source and reviewed tests | This Git checkout, with origin at the existing public GitHub repository. Authenticate on THIS-MACHINE when needed. Never copy MSI authentication stores. |
 | Setup context and receipts | Pinned capsule under `\\MSI\ProjectLibrary\Start-Here`; use `Pull-INTERLINKED-Context.ps1` to create a new verified `.handoff` snapshot. |
 | Installed launcher/runtime | `C:\Users\Jude\Documents\MSI-Project-Library`; already installed. Inspect in place; do not overlay it with this source distribution. |
 | Selected MAGIX media | Open the installed `INTERLINKED.cmd`, select a family and **Prepare & open MAGIX**. |

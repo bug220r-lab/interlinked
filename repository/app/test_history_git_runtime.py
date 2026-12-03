@@ -71,6 +71,7 @@ class GitDependency(unittest.TestCase):
 
     def test_installed_missing_dependency_never_uses_arbitrary_path(self):
         with (mock.patch.object(runtime, '__file__', str(self.root / 'installed/interlinked_history_runtime.py')),
+              mock.patch.object(runtime.socket, 'gethostname', return_value='MSI'),
               mock.patch('shutil.which', side_effect=AssertionError('Installed PATH fallback forbidden'))):
             self.assertIsNone(runtime.load_git())
 

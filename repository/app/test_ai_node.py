@@ -354,6 +354,56 @@ class TelemetryTests(unittest.TestCase):
                                     else 'nvidia-smi', stamp(ages.get(key, .25)))
             for key, value in values.items()})
 
+    def test_malformed_sensor_values_do_not_hide_other_readings(self):
+        now = 1_700_000_000
+        for bad in (10**400, -(10**400), float('inf'), float('nan'), True, '40', [], {}):
+            with self.subTest(value=repr(bad)[:40]):
+                value = self.wire_metrics(now)
+                value['gpuLoad']['value'] = bad
+                clean = n.clean_telemetry(value, now)
+                self.assertEqual(clean['gpuLoad']['status'], 'unavailable')
+                self.assertEqual(clean['vramUsed']['value'], 4*1024**3)
+                self.assertEqual(clean['cpuTemperature']['value'], 62)
+
+    def test_malformed_sensor_sources_do_not_hide_other_readings(self):
+        now = 1_700_000_000
+        for bad in ([], {}, ['nvidia-smi'], None, True, 'unapproved'):
+            with self.subTest(source=bad):
+                value = self.wire_metrics(now)
+                value['vramUsed']['source'] = bad
+                clean = n.clean_telemetry(value, now)
+                self.assertEqual(clean['vramUsed']['status'], 'unavailable')
+                self.assertEqual(clean['gpuLoad']['value'], 40.5)
+                self.assertEqual(clean['vramTotal']['value'], 8*1024**3)
+
+    def test_zero_and_unavailable_sensors_survive_json_without_fabrication(self):
+        now = 1_700_000_000
+        value = self.wire_metrics(now)
+        value['gpuLoad']['value'] = value['vramUsed']['value'] = 0
+        clean = n.clean_telemetry(json.loads(json.dumps(value)), now)
+        self.assertEqual(clean['gpuLoad']['value'], 0)
+        self.assertEqual(clean['vramUsed']['value'], 0)
+        self.assertEqual(clean['vramTotal']['value'], 8*1024**3)
+        for missing in (None, {}, [], 'unavailable'):
+            clean = n.clean_telemetry(json.loads(json.dumps(missing)), now)
+            self.assertTrue(all(clean[key]['value'] is None for key in n.TELEMETRY_FIELDS))
+        value['gpuId'] = None
+        clean = n.clean_telemetry(value, now)
+        self.assertEqual(clean['cpuTemperature']['value'], 62)
+        self.assertTrue(all(clean[key]['value'] is None for key in n.TELEMETRY_FIELDS if key != 'cpuTemperature'))
+
+    def test_stale_malformed_and_fresh_fields_remain_independent(self):
+        now = 1_700_000_000
+        value = self.wire_metrics(now, gpuLoad=5.01, gpuTemperature=0)
+        value['vramUsed']['observedAt'] = ['invalid timestamp']
+        clean = n.clean_telemetry(value, now)
+        self.assertIsNone(clean['gpuLoad']['value'])
+        self.assertIsNone(clean['vramUsed']['value'])
+        self.assertEqual(clean['gpuTemperature']['value'], 50.25)
+        self.assertEqual(clean['vramTotal']['value'], 8*1024**3)
+        expired = n.clean_telemetry(json.loads(json.dumps(clean)), now+5.01)
+        self.assertTrue(all(expired[key]['value'] is None for key in n.TELEMETRY_FIELDS))
+
     def test_authenticated_date_normalizes_both_clock_directions_and_independent_fields(self):
         request_started = 1_700_000_000.125
         for skew in (-86400, 86400):

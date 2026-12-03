@@ -13,6 +13,7 @@ import copy
 import ctypes
 import datetime as dt
 import email.utils
+import errno
 import hashlib
 import hmac
 import http.client
@@ -83,6 +84,23 @@ def remaining_budget(deadline, maximum, cancel=None):
     return remaining
 
 
+def path_attributes(path, info):
+    """Disambiguate Windows' EA bit from directory-only RECALL_ON_OPEN."""
+    attributes = getattr(info, 'st_file_attributes', 0)
+    if os.name == 'nt' and attributes & 0x40000:
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.GetFileAttributesW.argtypes = [ctypes.c_wchar_p]
+        kernel.GetFileAttributesW.restype = ctypes.c_uint32
+        current = kernel.GetFileAttributesW(str(path))
+        if current == 0xffffffff:
+            error = ctypes.WinError(ctypes.get_last_error())
+            raise OSError(error.errno, 'Cannot verify node path attributes for ' + str(path) + ': ' + str(error)) from error
+        # Retain every independent unsafe lstat bit and any newly reported
+        # native bit. Only the ambiguous lstat EA bit is replaced.
+        return (attributes & ~0x40000) | current
+    return attributes
+
+
 def ordinary(path, missing=False):
     path = Path(path)
     need(path.is_absolute() and not str(path).startswith('\\\\'), 'An ordinary local absolute path is required.')
@@ -92,8 +110,9 @@ def ordinary(path, missing=False):
         except FileNotFoundError:
             need(missing, 'Owned node path is missing.')
             continue
-        need(not item.is_symlink() and not getattr(st, 'st_file_attributes', 0) & 0x441400,
-             'Linked or offline node paths are refused.')
+        attributes = path_attributes(item, st)
+        need(not item.is_symlink() and not attributes & 0x441400,
+             'Linked or offline node paths are refused: ' + str(item) + ' (attributes=' + hex(attributes) + ').')
         if item.is_file():
             need(st.st_nlink == 1, 'Shared node files are refused.')
     return path
@@ -246,10 +265,16 @@ def external_transport(payload, timeout, cancel=None):
             if cancel is not None and cancel.is_set() or time.monotonic() > deadline:
                 process.kill()
                 process.wait(timeout=5)
+                if cancel is None or not cancel.is_set():
+                    raise NodeTimeout('TLS transport timed out.')
                 raise Cancelled('TLS transport cancelled or timed out.')
         need(process.returncode == 0 and 'error' not in result, 'TLS transport failed; verify its reviewed runtime dependencies.')
         need(len(result['stdout']) <= MAX_BODY, 'TLS transport response exceeds its limit.')
         value = json.loads(result['stdout'])
+        if value.get('ok') is False and value.get('timeout') is True:
+            raise NodeTimeout('AI node connection timed out.')
+        if value.get('ok') is False and value.get('connectionUnavailable') is True:
+            raise NodeUnavailable('AI node connection is temporarily unavailable.')
         need(value.get('ok') is True, str(value.get('error', 'TLS transport failed.'))[:500])
         return value['result']
     finally:
@@ -260,6 +285,14 @@ def external_transport(payload, timeout, cancel=None):
 
 class Cancelled(ValueError):
     pass
+
+
+class NodeTimeout(Cancelled):
+    """The transport exceeded its deadline before returning a response."""
+
+
+class NodeUnavailable(ValueError):
+    """The network path failed before an authenticated response was completed."""
 
 
 class Busy(ValueError):
@@ -293,8 +326,10 @@ partially received HTTP headers and bodies without replaying the request.
                 return True
             def readinto(self, buffer):
                 while True:
-                    if owner.cancel is not None and owner.cancel.is_set() or time.monotonic() >= owner.deadline:
+                    if owner.cancel is not None and owner.cancel.is_set():
                         raise Cancelled('Node request cancelled or timed out.')
+                    if time.monotonic() >= owner.deadline:
+                        raise NodeTimeout('Node request timed out.')
                     try:
                         return owner.sock.recv_into(buffer)
                     except socket.timeout:
@@ -431,6 +466,7 @@ class LocalNode:
         version = request('GET', '/api/version')
         tags = request('GET', '/api/tags').get('models')
         loaded = request('GET', '/api/ps').get('models')
+        loaded_observed_at = utc()
         need(isinstance(tags, list) and len(tags) <= 256 and isinstance(loaded, list), 'Malformed model inventory.')
         # Cache only when the actual listener lifetime is known. Version alone
         # cannot identify a restarted/replaced runtime process.
@@ -471,14 +507,18 @@ class LocalNode:
             self._capability_cache = {k:v for k,v in self._capability_cache.items() if k in active_keys}
         if self.inference_policy_sha256 is not None:
             version = dict(version, inferencePolicySha256=self.inference_policy_sha256)
+        version = dict(version, session=runtime_session)
         remaining_budget(deadline, 3, cancel)
         observed_resources = (resources(timeout=remaining_budget(deadline, 3, cancel))
                               if deadline is not None else resources())
         remaining_budget(deadline, 3, cancel)
         return {'protocol': PROTOCOL, 'identity': self.identity, 'observedAt': utc(), 'runtime': version,
-                'models': models, 'loaded': loaded, 'resources': observed_resources, 'busy': self.lock.locked(),
+                'models': models, 'loaded': loaded, 'loadedObservedAt': loaded_observed_at,
+                'resources': observed_resources, 'busy': self.lock.locked(),
                 'responseProfiles': list(RESPONSE_PROFILES),
                 'workerOperationRecoveryV1': True,
+                'workerTextPagingV1': True,
+                'contextLoadV1': True,
                 'inferencePolicySha256': self.inference_policy_sha256}
 
     def chat(self, model, messages, tools=None, options=None, cancel=None, timeout=180, audio=False,
@@ -498,7 +538,7 @@ class LocalNode:
                  ('num_predict' not in options or options['num_predict'] == 512),
                  'Routing profile permits only context and its fixed 512-token output budget.')
             if options and 'num_ctx' in options:
-                need(type(options['num_ctx']) is int and 2048 <= options['num_ctx'] <= 32768,
+                need(type(options['num_ctx']) is int and 2048 <= options['num_ctx'] <= 1048576,
                      'Invalid routing context budget.')
         deadline = operation_deadline(timeout, deadline)
         remaining_budget(deadline, timeout, cancel)
@@ -580,10 +620,15 @@ class LocalNode:
         valid = (installed and running and not installed.get('remote_host') and not installed.get('remote_model') and
                  installed.get('digest') == owned['digest'] and running.get('digest') == owned['digest'] and
                  current_version == owned['runtimeVersion'] and self._runtime_session() == owned['runtimeSession'])
+        if 'requestedContextTokens' in owned:
+            valid = (valid and type(running.get('context_length')) is int and
+                     running['context_length'] == owned['requestedContextTokens'] == owned['contextTokens'])
         if not valid:
             self.owned_models.discard(model)
             self.load_sessions.pop(model, None)
-            raise ValueError('Model load identity changed; unload ownership was revoked.')
+            message = ('Model load identity or requested context changed; unload ownership was revoked.'
+                       if 'requestedContextTokens' in owned else 'Model load identity changed; unload ownership was revoked.')
+            raise ValueError(message)
         return dict(owned)
 
     def load_identity(self, model):
@@ -594,9 +639,26 @@ class LocalNode:
         finally:
             self.lock.release()
 
-    def load(self, model, cancel=None, timeout=300, expected_digest=None):
+    def _load_context_limit(self, model, installed):
+        """Read a declared limit, never substitute currently allocated context."""
+        details = installed.get('details')
+        declared = details.get('context_length') if isinstance(details, dict) else None
+        if type(declared) is not int:
+            declared = installed.get('contextLength')
+        if type(declared) is not int:
+            show = self._request('POST', '/api/show', {'model': model})
+            info = show.get('model_info') or {}
+            need(isinstance(info, dict), 'Model-declared context is malformed; context-specific load was not applied.')
+            values = {value for key, value in info.items() if key.endswith('.context_length') and type(value) is int and value > 0}
+            declared = next(iter(values)) if len(values) == 1 else None
+        need(type(declared) is int and declared > 0, 'Model-declared context is unavailable; context-specific load was not applied.')
+        return declared
+
+    def load(self, model, cancel=None, timeout=300, expected_digest=None, context_tokens=None):
         need(isinstance(model, str) and not model.endswith('-cloud') and ':cloud' not in model, 'Select an installed local model.')
         need(isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and 1 <= timeout <= 1800, 'Invalid model-load timeout.')
+        if context_tokens is not None:
+            need(type(context_tokens) is int and 2048 <= context_tokens <= 1048576, 'Invalid model-load context.')
         if not self.lock.acquire(False):
             raise Busy('Inference is active.')
         try:
@@ -604,20 +666,42 @@ class LocalNode:
             actual = next((m for m in installed if m.get('name') == model and not m.get('remote_host') and not m.get('remote_model')), None)
             need(actual and isinstance(actual.get('digest'), str) and actual['digest'], 'Model is not installed locally.')
             need(expected_digest is None or actual['digest'] == expected_digest, 'Model changed before load; refresh and retry explicitly.')
+            if context_tokens is not None:
+                need(context_tokens <= self._load_context_limit(model, actual),
+                     'Requested load exceeds the verified model-declared context; no load was applied.')
             loaded = self._request('GET', '/api/ps').get('models', [])
-            if any(m.get('name') == model for m in loaded):
+            running = next((m for m in loaded if m.get('name', m.get('model')) == model), None)
+            if running:
+                if context_tokens is not None:
+                    need(running.get('digest') == actual['digest'] and type(running.get('context_length')) is int and
+                         running['context_length'] == context_tokens,
+                         'Already-loaded model has a different or unknown digest/context; requested load was not applied. No model was changed.')
                 owned = False
+                identity = None
                 if model in self.owned_models:
                     with contextlib.suppress(ValueError):
-                        self._load_identity(model)
+                        identity = self._load_identity(model)
+                        if context_tokens is not None:
+                            self.load_sessions[model].update(requestedContextTokens=context_tokens, contextTokens=context_tokens)
+                            identity = self._load_identity(model)
                         owned = True
-                return {'status': 'already_loaded', 'owned': owned}
+                response = {'status': 'already_loaded', 'owned': owned}
+                if context_tokens is not None:
+                    response.update(requestedContextTokens=context_tokens, contextTokens=running['context_length'])
+                    if identity is not None:
+                        response['loadIdentity'] = identity
+                return response
             runtime_session = self._runtime_session()
             version = self._request('GET', '/api/version').get('version')
-            result = self._request('POST', '/api/generate', {'model': model, 'stream': False, 'keep_alive': '5m'}, cancel=cancel, timeout=timeout)
+            body = {'model': model, 'stream': False, 'keep_alive': '5m'}
+            if context_tokens is not None:
+                body['options'] = {'num_ctx': context_tokens}
+            result = self._request('POST', '/api/generate', body, cancel=cancel, timeout=timeout)
             self.owned_models.add(model)
             self.load_sessions[model] = dict(model=model, digest=actual['digest'], nodeSession=self.node_session,
                                             loadSession=uuid.uuid4().hex, runtimeVersion=version, runtimeSession=runtime_session)
+            if context_tokens is not None:
+                self.load_sessions[model].update(requestedContextTokens=context_tokens, contextTokens=context_tokens)
             identity = self._load_identity(model)
             return {'status': 'loaded', 'owned': True, 'runtime': result, 'loadIdentity': identity}
         finally:
@@ -666,6 +750,8 @@ class LocalNode:
         if action == 'chat':
             return self.chat(cancel=cancel, **payload)
         if action == 'load':
+            need('model' in payload and set(payload) <= {'model', 'timeout', 'expected_digest', 'context_tokens'},
+                 'Unexpected model-load RPC fields.')
             return self.load(cancel=cancel, **payload)
         if action == 'unload':
             return self.unload(cancel=cancel, **payload)
@@ -707,9 +793,9 @@ def clean_telemetry(value, now=None):
         except (AttributeError, TypeError, ValueError, OverflowError):
             continue
         maximum = 150 if name.endswith('Temperature') else 100 if name == 'gpuLoad' else 2 ** 60
-        valid = (type(number) in (int, float) and math.isfinite(number) and 0 <= number <= maximum
+        valid = (type(number) in (int, float) and 0 <= number <= maximum and math.isfinite(number)
                  and item.get('status') in ('available', 'live', 'verified') and 0 <= age <= TELEMETRY_TTL
-                 and item.get('source') in TELEMETRY_SOURCES)
+                 and isinstance(item.get('source'), str) and item['source'] in TELEMETRY_SOURCES)
         if name.startswith('vram'):
             valid = valid and type(number) is int
         if name != 'cpuTemperature' and result['gpuId'] is None:
@@ -887,7 +973,8 @@ def resources(timeout=3):
     mem = Memory()
     mem.length = ctypes.sizeof(mem)
     if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
-        result['memory'] = {'total': mem.totalPhysical, 'available': mem.availablePhysical, 'loadPercent': mem.load}
+        result['memory'] = {'total': mem.totalPhysical, 'available': mem.availablePhysical, 'loadPercent': mem.load,
+                            'commitAvailable': mem.availablePage, 'commitLimit': mem.totalPage}
     executable = Path(os.environ['SystemRoot']) / 'System32/nvidia-smi.exe'
     if executable.is_file():
         try:
@@ -959,6 +1046,13 @@ def remote_request(endpoint, fingerprint, path, body=None, token=None, timeout=3
     except (OSError, http.client.HTTPException) as exc:
         if cancel is not None and cancel.is_set():
             raise Cancelled('Node request cancelled.') from exc
+        if isinstance(exc, TimeoutError):
+            raise NodeTimeout('AI node connection timed out.') from exc
+        if isinstance(exc, OSError) and not isinstance(exc, ssl.SSLError) and (
+                isinstance(exc, ConnectionError)
+                or isinstance(exc, socket.gaierror) and exc.errno == socket.EAI_AGAIN
+                or exc.errno in {errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH}):
+            raise NodeUnavailable('AI node connection is temporarily unavailable.') from exc
         raise ValueError('AI node connection is unavailable.') from exc
     finally:
         done.set()
@@ -975,6 +1069,8 @@ class RemoteNode:
     def __init__(self, endpoint, fingerprint, identity, token):
         self.endpoint, self.fingerprint, self.identity, self.token = endpoint, fingerprint, identity, token
         self.worker_operation_recovery = False
+        self.worker_text_paging_v1 = False
+        self.context_load_v1 = False
 
     def execute(self, action, payload=None, cancel=None, timeout=None, deadline=None, request_id=None):
         need(action in ACTIONS, 'Unsupported node action.')
@@ -1006,6 +1102,8 @@ class RemoteNode:
         payload = {} if deadline is None else {'timeout': remaining_budget(deadline, 1800, cancel)}
         result = self.execute('inventory', payload, cancel, deadline=deadline)
         self.worker_operation_recovery = result.get('workerOperationRecoveryV1') is True
+        self.worker_text_paging_v1 = result.get('workerTextPagingV1') is True
+        self.context_load_v1 = result.get('contextLoadV1') is True
         return result
 
     def embed(self, model, texts, digest, cancel=None, background=False):
@@ -1032,8 +1130,13 @@ class RemoteNode:
             need(payload['timeout'] >= 1, 'Operation deadline expired.')
         return self.execute('chat', payload, cancel, deadline=deadline, request_id=request_id)
 
-    def load(self, model, cancel=None, timeout=300, expected_digest=None):
-        return self.execute('load', {'model': model, 'timeout': timeout, 'expected_digest': expected_digest}, cancel)
+    def load(self, model, cancel=None, timeout=300, expected_digest=None, context_tokens=None):
+        payload = {'model': model, 'timeout': timeout, 'expected_digest': expected_digest}
+        if context_tokens is not None:
+            need(type(context_tokens) is int and 2048 <= context_tokens <= 1048576, 'Invalid model-load context.')
+            need(getattr(self, 'context_load_v1', False), 'Paired node does not advertise contextLoadV1; context-specific load was not sent.')
+            payload['context_tokens'] = context_tokens
+        return self.execute('load', payload, cancel)
 
     def unload(self, model, confirmed_external_idle=False, expected_identity=None, cancel=None):
         return self.execute('unload', {'model': model, 'confirmed_external_idle': confirmed_external_idle,
@@ -1378,6 +1481,10 @@ def main():
             need(payload.get('path') in ('/node/v1/pair', '/node/v1/rpc', '/node/v1/cancel'), 'Unsupported TLS route.')
             result = remote_request(**payload)
             value = {'ok': True, 'result': result}
+        except NodeTimeout as exc:
+            value = {'ok': False, 'error': str(exc), 'timeout': True}
+        except NodeUnavailable as exc:
+            value = {'ok': False, 'error': str(exc), 'connectionUnavailable': True}
         except Exception as exc:
             value = {'ok': False, 'error': str(exc)[:500]}
         sys.stdout.buffer.write(json.dumps(value).encode())

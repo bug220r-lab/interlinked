@@ -22,4 +22,4 @@ Read `README.md`, `repository/handoff/README.md`, and the local `.handoff/START-
 - Use `python -B repository\verify_source_snapshot.py` for source integrity. Read the component READMEs before tests: historical integration checks can be machine-bound or need excluded private inputs. Do not weaken guards to make them pass.
 - Run synthetic UI/test work outside the production kit/cache. Source-only, synthetic, installed-byte and actual user-acceptance evidence are distinct. State which checks ran and which remain unperformed.
 - Maintain `repository/DISTRIBUTION-MANIFEST.json` for current reviewed source. Preserve historical `SOURCE-MANIFEST.json` and `MAGIX-EXTENSION-MANIFEST.json` provenance and exact baseline bytes.
-- The private GitHub repository is `https://github.com/bug220r-lab/interlinked`. Commit only reviewed source/documentation. Preparing a new-PC checkout does not transfer GitHub credentials or establish new-PC authentication.
+- The public GitHub repository is `https://github.com/bug220r-lab/interlinked`. Commit only reviewed source/documentation. Preparing a new-PC checkout does not transfer GitHub credentials or establish new-PC authentication.

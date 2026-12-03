@@ -19,7 +19,7 @@ import uuid
 
 BASE_SHA='973753cc6e3104f49a31a8a627f17d1b0a8044b2c5a621d6c2726d4f11bf8643'
 INDEX_SHA='bccb71983d23a3baa88926aca4d14fe6ce95d003e46e1d3d696350e47b746a83'
-BUDDY_SHA='be9eb180cd916bfa54fde906ba295f835172c7c14fd0556ecda615b1f9eb8b91'
+BUDDY_SHA='0ea753c07ae407eaf68321143da3c2732378635d8029c07d4e4b07c9f4edade8'
 PROTOCOL='magix-multiple-projects-v1'
 PREFIX='Drive_C/Users/jlewi/'
 ROOTS=('OneDrive/Documents','OneDrive/Pictures','OneDrive/Desktop','Downloads',

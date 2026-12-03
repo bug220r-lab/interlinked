@@ -27,6 +27,16 @@ In **Sync**, choose a local model and **Verify for history**. This checks the se
 
 In **Assistant**, enable **History and reviewed memories** and choose a project scope. Current instructions and freshly checked project state take precedence over historical material. Turning history off or changing scope starts fresh server-retained inference context while preserving the visible transcript. Local conversations and API answers are not automatically imported into the archive.
 
+History-enabled Assistant uses the same Balanced, Fast and Best quality Auto
+modes, constrained to models separately verified for the fixed 16,384/4,096
+History profile. Exact manual overrides retain that eligibility requirement.
+Retrieved archive passages enter the answer context, not prompt classification.
+Ordinary task-quality evidence cannot qualify History routing; missing History
+task evidence remains visibly limited. Any additional coding qualification is
+checked again at its exact profile before dispatch. Auto and manual histories
+keep separate selection identities, and duplicate message IDs reuse their saved
+decision without repeating uncertain inference after restart.
+
 In **Memories**, generate local suggestions or propose a memory from selected sources. Suggestions run in resumable batches of up to twenty sources, starting with identified user messages and then Pages. Continue generating to advance through the archive. Retrying a batch preserves its saved candidates and your review decisions; a changed source or model starts a separately bound run. Edit, approve or reject each proposal before activation. Every proposal retains its sources. A conversation marked “do not remember” remains searchable but cannot produce standing memory, including through derived or linked material. Unknown group-chat authorship cannot become an inferred personal preference. MSI owns memory approvals.
 
 Current Pages qualify when the export identifies the Page and its sequence, its projection format is understood, and its linked conversations and assets pass the same privacy checks. A Page opt-out, group link, unresolved source or unfamiliar projection keeps it out of suggestions. To upgrade an existing archive, reimport the same verified export used to build its active generation. The importer checks the original bytes before lifting the older blanket exclusion for a matching Page revision.
@@ -74,7 +84,7 @@ keeps the verified incoming snapshot as recovery evidence and holds further
 automatic synchronization for that generation. It does not replace the damaged
 generation or discard recovery evidence automatically.
 
-Private archive state is under `%LOCALAPPDATA%\INTERLINKED\History` on each host: MSI owns `archive`, and THIS-MACHINE owns `replica`. Intake, receipts, operation state, profiles and client credentials remain outside Git, cloud-synced folders and managed project caches. Owned archive/intake folders and local history-derived transcripts are excluded from ordinary project context exposed through the existing Codex bridge.
+MSI owns `archive` under `%LOCALAPPDATA%\INTERLINKED\History`. On THIS-MACHINE the current source uses the installation's [History storage locator](HISTORY-STORAGE.md) to select the private `History` directory for its `replica`. Intake, receipts, operation state, profiles and client credentials remain outside Git, cloud-synced folders and managed project caches. Owned archive/intake folders and local history-derived transcripts are excluded from ordinary project context exposed through the existing Codex bridge.
 
 ## Local client gateway
 
@@ -115,8 +125,8 @@ Select active-archive sources, open **Handoff**, and optionally add a note. Prep
 
 ## Deployment and verification
 
-Passive Site-bundle reading also requires the separately sealed Git runtime at
-`%LOCALAPPDATA%\INTERLINKED\HistoryRuntime\git-2.56.0.4`. Its 375 payload files
+Passive Site-bundle reading also requires the separately sealed Git runtime under
+`HistoryRuntime/git-2.56.0.4` in the selected host storage base. Its 375 payload files
 come from the official Git for Windows MinGit 2.56.0(4) x64 release. The upstream
 ZIP SHA-256 is `e3bf78351fe777fba47ddee5950082f8a98bb0f02604fdc7ba3ee2cb68ffa877`;
 the INTERLINKED `GIT-CHECKSUMS.json` pin is
@@ -139,7 +149,7 @@ donors require a separate explicit `reviewed-r4-vector-format-v1` attestation
 after reviewing their original processor provenance; a missing format marker
 never enables reuse implicitly. Review the repaired coverage before activation.
 
-History dependencies are packaged separately from the existing sealed Python runtime at `%LOCALAPPDATA%\INTERLINKED\HistoryRuntime\py312` or `py313`. The loader verifies the exact manifest and every file before adding this directory to Python's import path. The reviewed dependency set is NumPy 2.3.5 and pypdf 6.10.0. Manifest SHA-256 pins in `interlinked_history_runtime.py` are:
+History dependencies are packaged separately from the existing sealed Python runtime in `HistoryRuntime/py312` or `HistoryRuntime/py313` in the selected host storage base. MSI uses `%LOCALAPPDATA%\INTERLINKED`; THIS-MACHINE uses the protected base selected by its storage locator. The loader verifies the exact manifest and every file before adding this directory to Python's import path. The reviewed dependency set is NumPy 2.3.5 and pypdf 6.10.0. Manifest SHA-256 pins in `interlinked_history_runtime.py` are:
 
 | Python | `DEPENDENCIES.json` SHA-256 |
 | --- | --- |

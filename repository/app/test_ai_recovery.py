@@ -244,7 +244,7 @@ class Qualification(unittest.TestCase):
         for trial in trials.values(): trial['qualificationFingerprint']=fingerprint
         self.service.calibration[ai.qualification_key(fingerprint)]=trials
         with mock.patch.object(self.service.nodes['local'],'inventory',return_value=inventory):
-            with self.assertRaisesRegex(ValueError,'Qualification identity changed'):
+            with self.assertRaisesRegex(ValueError,'Inference policy changed while queued'):
                 self.service.infer(selected,[dict(role='user',content='fixture')])
         self.assertFalse(self.service.nodes['local'].calls)
     def test_history_qualification_uses_fixed_profile_budgets(self):

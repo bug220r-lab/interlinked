@@ -12,6 +12,7 @@ let bridgeState={connectionAvailable:true,pendingUnloads:[]};
 let conversation={id:'chat',title:'Test',status:'COMPLETED',messages:[{role:'assistant',content:'<img onerror=alert(1)>',sources:[{projectId:'sample',path:'x.py',stale:true}]}]},pendingConversation=null;
 let task={id:'task',projectId:'sample',status:'REVIEW_PENDING',prompt:'Fix fixture',review:{status:'pending'},result:{sha256:'hash',diff:'<script>literal</script>'}};
 const context={document:{createElement:()=>element(),documentElement:{dataset:{}},body:{classList:{toggle(){}}},hidden:false},$:id=>elements[id]??=element(),stopped:false,confirm:()=>true,masterSetView:()=>{},jobsHide:()=>{},setTimeout,clearTimeout,ArrayBuffer,DataView,Float32Array,Uint8Array,navigator:{},console,api:async(route,body)=>{requests.push({route,body});if(route==='/api/ai/state')return snapshot;if(route==='/api/ai/bridge/status')return bridgeState;if(route.startsWith('/api/ai/conversation?'))return pendingConversation?await pendingConversation:conversation;if(route.startsWith('/api/ai/task?'))return task;if(route==='/api/ai/chat')return {...conversation,status:'QUEUED'};if(route==='/api/ai/search')return [{projectId:'sample',path:'a.txt',excerpt:'<b>literal</b>',stale:true}];return {};}};
+const pendingChatStorage=new Map();context.crypto=require('node:crypto').webcrypto;context.sessionStorage={getItem:key=>pendingChatStorage.get(key)||null,setItem:(key,value)=>pendingChatStorage.set(key,value),removeItem:key=>pendingChatStorage.delete(key)};
 vm.createContext(context);vm.runInContext(models+'\n'+ui,context);
 function check(ok,label){assert.ok(ok,label);checks.push(label);}
 (async()=>{
@@ -31,6 +32,14 @@ function check(ok,label){assert.ok(ok,label);checks.push(label);}
  check(elements['ai-model-override'].children[0].value==='','Automatic model choice has an empty value, not its display label');
  check(elements['ai-task-model-override'].children[0].value===''&&html.includes('id="ai-routing-mode"')&&html.includes('id="ai-task-routing-mode"'),'Assistant and workers have independent Auto modes and model overrides');
  check(context.aiRoutingMode('fast')==='fast'&&context.aiRoutingMode('best_quality')==='best_quality'&&context.aiRoutingMode('unknown')==='balanced','Auto mode defaults to Balanced');
+ const oldManual={id:'manual',model:{host:'msi',id:'pinned'},messages:[{role:'user',content:'Retain this transcript'}]},manualBefore=JSON.stringify(oldManual);
+ check(context.aiConversationForSelection('manual',oldManual,{})===undefined&&JSON.stringify(oldManual)===manualBefore,'Switching legacy manual to Auto starts a separate identity without altering the old transcript');
+ check(context.aiConversationForSelection('manual',oldManual,{host:'msi',model:'pinned'})==='manual'&&context.aiConversationForSelection('manual',oldManual,{host:'local',model:'pinned'})===undefined,'Manual continuation preserves the exact model and host');
+ const autoChat={id:'auto',routingMode:'fast',manualOverride:{},model:{host:'local',id:'previous'}};
+ check(context.aiConversationForSelection('auto',autoChat,{})==='auto'&&context.aiConversationForSelection('auto',autoChat,{host:'local',model:'previous'})===undefined,'All Auto modes retain Auto history across chosen models; manual override uses a separate identity');
+ check(context.aiConversationForSelection('unknown',{id:'unknown'}, {})===undefined&&context.aiConversationForSelection('stale',autoChat,{})===undefined,'Unknown legacy and stale conversation observations cannot be reinterpreted as Auto');
+ check(context.aiConversationForSelection('auto',{...autoChat,selectionIdentity:{mode:'auto'},manualOverride:{host:'local',model:'stale'}},{})==='auto','Persisted selection identity takes precedence over legacy display fields');
+ context.aiRestoreChatSelection(oldManual);check(elements['ai-model-override'].value===JSON.stringify(['msi','pinned']),'Legacy manual conversation restores its recorded exact model');
  context.aiRestoreChatSelection({routingMode:'fast',manualOverride:{host:'msi',model:'missing'}});
  check(elements['ai-routing-mode'].value==='fast'&&elements['ai-model-override'].value===JSON.stringify(['msi','missing']),'Reopening a conversation restores its mode and preserves unavailable manual override');
  context.aiSelectOptions('ai-model-override',[],'Auto');check(elements['ai-model-override'].value===JSON.stringify(['msi','missing']),'Inventory changes cannot silently replace a manual override with Auto');
@@ -52,5 +61,9 @@ function check(ok,label){assert.ok(ok,label);checks.push(label);}
  check(native.includes('CoreWebView2PermissionKind.Microphone')&&native.includes('aiMicrophoneArmed')&&native.includes('MessageBoxButtons.YesNo')&&native.includes('!main || options.Smoke'),'Microphone permission requires the armed main AI view and an explicit native prompt; smoke cannot capture');
  check(native.includes('VoiceCall(aiVoice, "Speak", text, 19)')&&native.includes('aiVoiceTokens.ContainsKey(id)'),'Native speech uses installed token selection and treats speech text as non-XML');
  check(html.includes('id="ai-view-tab"')&&html.includes('id="ai-panel-workers"')&&html.includes('value="audio_general"')&&html.includes('value="ai">AI workspace preferences'),'AI workspace includes worker, general-audio calibration, and settings history controls');
+ vm.runInContext("aiConversation='manual';aiConversationValue={id:'manual',status:'completed',manualOverride:{host:'msi',model:'pinned'},routingMode:'balanced',messages:[{role:'user',content:'Old manual history'}]};",context);
+ context.$('ai-model-override').value='';context.$('ai-routing-mode').value='fast';context.$('ai-prompt').value='New Auto request';await context.aiSend();
+ const submitted=requests.filter(r=>r.route==='/api/ai/chat').at(-1).body;
+ check(submitted.conversationId===undefined&&submitted.routingMode==='fast'&&!submitted.model,'Actual Auto submission from a manual chat omits its identity and exact override');
  console.log(JSON.stringify({status:'PASS',count:checks.length,checks,scope:'Synthetic DOM/API/audio encoding and desktop permission source checks; native microphone and installed speech acceptance separate'},null,2));
 })().catch(error=>{console.error(error);process.exitCode=1;});

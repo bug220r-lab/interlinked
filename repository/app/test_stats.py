@@ -139,6 +139,51 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):runner([sys.executable,'-c',f'from pathlib import Path; Path({str(marker)!r}).touch()'],cwd=self.root,env=dict(os.environ),stdout=out,stderr=err,on_started=fail)
             self.assertFalse(marker.exists())
 
+    def test_native_console_modes_and_nonzero_exit(self):
+        runner=g.load_companion('interlinked_stats_process').run_process_tree
+        for mode in (None,'detached'):
+            options={} if mode is None else dict(console_mode=mode)
+            with self.subTest(mode=mode),open(self.root/('out-'+str(mode)),'w+b') as out,open(self.root/('err-'+str(mode)),'w+b') as err:
+                # The existing default must still provide Stats a private console.
+                code=runner([sys.executable,'-B','-c','import ctypes;print(ctypes.windll.kernel32.GetConsoleCP(),flush=True)'],cwd=self.root,env=dict(os.environ),stdout=out,stderr=err,**options)
+                self.assertEqual(code,0);out.seek(0)
+                if mode is None:self.assertGreater(int(out.read().strip()),0)
+                else:self.assertEqual(int(out.read().strip()),0)
+        for exit_code in (0,1):
+            with self.subTest(exit_code=exit_code),open(self.root/('exit-out-'+str(exit_code)),'w+b') as out,open(self.root/('exit-err-'+str(exit_code)),'w+b') as err:
+                code=runner([sys.executable,'-B','-c',f'import sys;print("check-out");print("check-err",file=sys.stderr);sys.exit({exit_code})'],cwd=self.root,env=dict(os.environ),stdout=out,stderr=err,console_mode='detached')
+                self.assertEqual(code,exit_code);out.seek(0);err.seek(0)
+                self.assertEqual(out.read().strip(),b'check-out');self.assertEqual(err.read().strip(),b'check-err')
+                for invalid in ('unknown',False,None,[]):
+                    with self.assertRaisesRegex(ValueError,'console mode'):
+                        runner([sys.executable,'-c','pass'],cwd=self.root,env=dict(os.environ),stdout=out,stderr=err,console_mode=invalid)
+
+    def test_native_detached_retains_child_and_pre_resume_guards(self):
+        import ctypes
+        from ctypes import wintypes
+        kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+        kernel.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD];kernel.OpenProcess.restype=wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes=[wintypes.HANDLE,ctypes.POINTER(wintypes.DWORD)]
+        kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+        runner=g.load_companion('interlinked_stats_process').run_process_tree
+        for exit_code in (0,1):
+            command='import subprocess,sys; p=subprocess.Popen([sys.executable,"-B","-c","import time;time.sleep(30)"]);print(p.pid,flush=True);sys.exit('+str(exit_code)+')'
+            with self.subTest(exit_code=exit_code),open(self.root/('child-out-'+str(exit_code)),'w+b') as out,open(self.root/('child-err-'+str(exit_code)),'w+b') as err:
+                with self.assertRaisesRegex(RuntimeError,'live descendants'):
+                    runner([sys.executable,'-B','-c',command],cwd=self.root,env=dict(os.environ),stdout=out,stderr=err,console_mode='detached')
+                out.seek(0);child_pid=int(out.read().strip());process=kernel.OpenProcess(0x1000,False,child_pid)
+                if process:
+                    try:
+                        code=wintypes.DWORD();self.assertTrue(kernel.GetExitCodeProcess(process,ctypes.byref(code)))
+                        self.assertNotEqual(code.value,259,'Descendant survived containment cleanup')
+                    finally:kernel.CloseHandle(process)
+        marker=self.root/'detached-must-not-run'
+        def fail(pid):raise ValueError('before resume')
+        with open(self.root/'pre-out','w+b') as out,open(self.root/'pre-err','w+b') as err:
+            with self.assertRaisesRegex(ValueError,'before resume'):
+                runner([sys.executable,'-B','-c',f'from pathlib import Path; Path({str(marker)!r}).touch()'],cwd=self.root,env=dict(os.environ),stdout=out,stderr=err,on_started=fail,console_mode='detached')
+        self.assertFalse(marker.exists())
+
 
 if __name__=='__main__':
     result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests))

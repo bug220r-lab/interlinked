@@ -152,6 +152,110 @@ class Tests(unittest.TestCase):
         self.assertEqual(row['result']['changes'], [])
         self.assertEqual(row['actions'][0]['status'], 'FAILED')
 
+    def test_read_pages_preserve_long_unicode_and_json(self):
+        content = '🦉é漢字"\\\t\n' * 9000
+        data = content.encode('utf-8')
+        (self.source / 'long.txt').write_bytes(data)
+        offset, parts = 0, []
+        while True:
+            page = self.engine._action({'workspace': str(self.source)}, 'read_file',
+                                      {'path': 'long.txt', 'offset': offset, 'limit': 8192}, 'fixture', float('inf'))
+            wire = w.tool_message(page)
+            self.assertLessEqual(len(wire.encode('utf-8')), w.MAX_TOOL_RESULT)
+            self.assertEqual(json.loads(wire), page)
+            self.assertEqual(page['sha256'], digest(data))
+            self.assertEqual(page['offset'], offset)
+            self.assertEqual(page['total'], len(content))
+            self.assertEqual(page['content'], content[offset:offset + len(page['content'])])
+            parts.append(page['content'])
+            if page['nextOffset'] is None:
+                self.assertFalse(page['truncated'])
+                break
+            self.assertTrue(page['truncated'])
+            self.assertGreater(page['nextOffset'], offset)
+            offset = page['nextOffset']
+        self.assertEqual(''.join(parts), content)
+
+    def test_read_page_defaults_eof_and_invalid_ranges(self):
+        row = {'workspace': str(self.source)}
+        call = lambda arguments: self.engine._action(row, 'read_file', arguments, 'fixture', float('inf'))
+        content = (self.source / 'example.py').read_bytes().decode('utf-8')
+        page = call({'path': 'example.py'})
+        self.assertEqual(page['content'], content)
+        self.assertFalse(page['truncated'])
+        self.assertIsNone(page['nextOffset'])
+        page = call({'path': 'example.py', 'offset': len(content)})
+        self.assertEqual(page['content'], '')
+        self.assertIsNone(page['nextOffset'])
+        for offset in (-1, True, 1.5, '0', len(content) + 1):
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                call({'path': 'example.py', 'offset': offset})
+        for limit in (0, 8193, True, None, 1.5):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                call({'path': 'example.py', 'limit': limit})
+        with self.assertRaises(ValueError):
+            call({'path': 'example.py', 'unexpected': 1})
+        (self.source / 'empty.txt').write_bytes(b'')
+        self.assertEqual(call({'path': 'empty.txt'})['total'], 0)
+
+    def test_file_and_search_pages_have_complete_result_sets(self):
+        for i in range(125):
+            (self.source / ('owl-%03d.txt' % i)).write_text('owl ' + '🦉' * 700, encoding='utf-8')
+        row = {'workspace': str(self.source)}
+        for name, key, arguments in [('list_files', 'files', {}), ('search_files', 'matches', {'query': 'owl'})]:
+            offset, values = 0, []
+            while True:
+                page = self.engine._action(row, name, dict(arguments, offset=offset), 'fixture', float('inf'))
+                wire = w.tool_message(page)
+                self.assertLessEqual(len(wire.encode('utf-8')), w.MAX_TOOL_RESULT)
+                self.assertEqual(json.loads(wire), page)
+                values.extend(page[key])
+                if page['nextOffset'] is None:
+                    break
+                self.assertGreater(page['nextOffset'], offset)
+                offset = page['nextOffset']
+            self.assertEqual(len(values), page['total'])
+            if name == 'list_files':
+                self.assertEqual(values, sorted(w.scan(self.source)[0]))
+            else:
+                self.assertEqual(len(values), 126)  # README plus all owl files.
+                long_match = next(value for value in values if value['path'] == 'owl-000.txt')
+                self.assertTrue(long_match['textTruncated'])
+                self.assertEqual(long_match['lineChars'], 704)
+            with self.assertRaises(ValueError):
+                self.engine._action(row, name, dict(arguments, offset=page['total'] + 1), 'fixture', float('inf'))
+
+    def test_tool_serialization_never_slices_json(self):
+        result = {'content': '🦉' * 40000}
+        wire = w.tool_message(result)
+        self.assertLessEqual(len(wire.encode('utf-8')), w.MAX_TOOL_RESULT)
+        retained = json.loads(wire)
+        self.assertTrue(retained['resultTruncated'])
+        self.assertIn('exceeds', retained['error'])
+        self.assertEqual(retained['resultBytes'], len(w.encoded(result)))
+        self.assertEqual(retained['resultSha256'], digest(w.encoded(result)))
+        preview = w.text_preview('\t🦉"' * 5000)
+        self.assertLessEqual(len(w.encoded(preview)), 4096)
+        self.assertTrue(('\t🦉"' * 5000).startswith(preview))
+
+    def test_worker_receives_explicit_read_page_metadata(self):
+        (self.source / 'long.txt').write_text('x' * 50000, encoding='utf-8')
+        seen = []
+        def infer(model, messages, tools, cancel):
+            if messages[-1]['role'] == 'tool':
+                page = json.loads(messages[-1]['content'])
+                seen.append(page)
+                return {'content': 'Read the first page; more content remains.'}
+            return {'content': '', 'tool_calls': [{'function': {'name': 'read_file', 'arguments': {'path': 'long.txt'}}}]}
+        row = self.wait(self.engine.start(self.body(), infer))
+        self.assertEqual(row['status'], 'REVIEW_PENDING')
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]['content'], 'x' * w.DEFAULT_READ_CHARS)
+        self.assertEqual(seen[0]['nextOffset'], w.DEFAULT_READ_CHARS)
+        self.assertEqual(seen[0]['total'], 50000)
+        self.assertTrue(seen[0]['truncated'])
+        self.assertEqual(row['result']['changes'], [])
+
     def test_cancel_retains_partial_results(self):
         entered = threading.Event()
         def infer(model, messages, tools, cancel):
@@ -313,6 +417,65 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(row['checks']), 1, row)
         self.assertEqual(row['checks'][0]['exitCode'], 0)
         self.assertIn('contained-check', row['checks'][0]['stdout'])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows native containment required')
+    def test_native_failing_check_is_complete_evidence(self):
+        (self.source / 'test_expected_failure.py').write_text(
+            'import unittest\nclass Tests(unittest.TestCase):\n'
+            '    def test_seeded_bug(self): self.assertEqual(1, 2)\n'
+            '    def test_pass(self): self.assertTrue(True)\n', encoding='utf-8')
+        self.engine.register_check('fixture', 'baseline', [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', '.', '-p', 'test_expected_failure.py', '-v'], 5)
+        body = self.body(checkProfiles=['baseline'])
+        body['permissions'] = ['read', 'check']
+        seen = []
+        def infer(model, messages, tools, cancel):
+            if messages[-1]['role'] == 'tool':
+                seen.append(json.loads(messages[-1]['content']))
+                return dict(content='Baseline has one failing test.')
+            return dict(content='', tool_calls=[dict(function=dict(name='run_check', arguments=dict(profile='baseline')))])
+        row = self.wait(self.engine.start(body, infer))
+        self.assertEqual(row['status'], 'REVIEW_PENDING', row)
+        self.assertEqual(row['actions'][0]['status'], 'COMPLETED')
+        self.assertEqual(len(row['checks']), 1, row)
+        result = row['checks'][0]
+        self.assertEqual(result, seen[0])
+        self.assertEqual(result['exitCode'], 1)
+        self.assertIn('Ran 2 tests', result['stderr'])
+        self.assertIn('FAILED (failures=1)', result['stderr'])
+        self.assertFalse(result['stderrTruncated'])
+        log = self.root / 'state/tasks' / row['id'] / 'logs' / (row['actions'][0]['id'] + '.stderr')
+        self.assertEqual(result['stderrBytes'], len(log.read_bytes()))
+        self.assertEqual(result['stderrSha256'], digest(log.read_bytes()))
+        retained = json.loads(self.engine.state_path.read_text(encoding='utf-8'))['tasks'][row['id']]
+        self.assertEqual(retained['checks'], row['checks'])
+        self.assertEqual(retained['actions'][0]['status'], 'COMPLETED')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows native containment required')
+    def test_check_preview_marks_truncation_and_retains_full_log(self):
+        pattern = 'owl🦉\t"'
+        content = pattern * 5000
+        command = 'import sys;sys.stdout.buffer.write((' + repr(pattern) + '*5000).encode("utf-8"))'
+        self.engine.register_check('fixture', 'long-output', [sys.executable, '-I', '-B', '-c', command], 5)
+        body = self.body(checkProfiles=['long-output'])
+        body['permissions'] = ['read', 'check']
+        seen = []
+        def infer(model, messages, tools, cancel):
+            if messages[-1]['role'] == 'tool':
+                seen.append(json.loads(messages[-1]['content']))
+                return {'content': 'Output preview is incomplete; full log retained.'}
+            return {'content': '', 'tool_calls': [{'function': {'name': 'run_check', 'arguments': {'profile': 'long-output'}}}]}
+        row = self.wait(self.engine.start(body, infer))
+        self.assertEqual(len(row['checks']), 1, row)
+        result = row['checks'][0]
+        self.assertEqual(result, seen[0])
+        self.assertTrue(result['stdoutTruncated'])
+        self.assertFalse(result['stderrTruncated'])
+        self.assertTrue(content.startswith(result['stdout']))
+        self.assertEqual(result['stdoutBytes'], len(content.encode('utf-8')))
+        self.assertEqual(result['stdoutSha256'], digest(content.encode('utf-8')))
+        output = self.root / 'state/tasks' / row['id'] / 'logs' / (row['actions'][0]['id'] + '.stdout')
+        self.assertEqual(output.read_bytes(), content.encode('utf-8'))
+        self.assertLessEqual(len(w.encoded(result)), w.MAX_TOOL_RESULT)
 
     @unittest.skipUnless(os.name == 'nt', 'Windows native containment required')
     def test_native_timeout_terminates_descendants(self):
