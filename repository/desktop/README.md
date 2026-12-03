@@ -24,6 +24,23 @@ Download the official `Microsoft.Web.WebView2` **1.0.4314.35** NuGet archive fro
 
 Use an absent or empty output folder. `-VioletAtlas` is mandatory and must identify the approved transparent 1536 × 2288 v2 character atlas. The build compiles the desktop host and isolated worker, copies this private artwork as `Violet.png`, embeds a generated Matrix-style application icon and writes the strict ten-member package `DESKTOP-CHECKSUMS.json`. Preserve the included Microsoft license and notices. Artwork, compiled binaries and dependencies stay outside Git. Deploy only with the separate guarded publisher after checks pass and the production service/session locks are free.
 
+## Violet Web on a monitor
+
+Violet Monitor displays the complete 480 × 480 JPEG produced by the cooler renderer. Chat titles, machine readings, animations and layout changes come from that picture. By default the mirror stretches all four edges to a 16:9 frame. **View → Fit original proportions** keeps the square picture centered with side bars. Scaling enlarges the pixels and lettering in the cooler image.
+
+Open **Violet Monitor.exe** on THIS-MACHINE to start the mirror and the installed INTERLINKED service together. The dashboard is available from the INTERLINKED tray icon. A mirror-enabled desktop session can also open the view from its tray menu or the **Open cooler mirror** button on the updated MASTER page. If an older desktop or browser session is already running, finish any active work and exit it normally before starting the mirror launcher.
+
+Move the mirror to the desired screen. Press **1** for 1920 × 1080 or **2** for 2560 × 1440. **F11** or a double-click enters fullscreen. **Esc** restores the window. Right-click the picture for the View options in fullscreen.
+
+The mirror reads the same authenticated `/api/master/frame` feed as the desktop’s cooler preview. It can display the rendered picture while the dashboard is in the tray or the physical LCD is disconnected. Waiting or unavailable means that a current frame could not be obtained. The existing worker owns USB delivery.
+
+Build on Windows with the verified WebView2 SDK described above, then run the focused mirror tests in a fresh fixture folder. Keep the companion DLLs and configuration file beside the executable.
+
+```powershell
+.\repository\desktop\Build-VioletMonitor.ps1 -DependencyRoot .\.handoff\desktop-build\deps\webview2 -OutputDirectory .\outputs\VioletMonitor
+powershell.exe -NoProfile -File .\repository\desktop\Test-VioletMonitor.ps1 -Executable '.\outputs\VioletMonitor\Violet Monitor.exe' -OutputDirectory .\.handoff\monitor-check
+```
+
 ## MASTER command deck
 
 The cooler supports three selectable layouts while retaining the approved Violet

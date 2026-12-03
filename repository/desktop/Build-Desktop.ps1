@@ -1,9 +1,10 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Desktop')]
 param(
     [Parameter(Mandatory=$true)][string]$DependencyRoot,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
-    [Parameter(Mandatory=$true)][string]$VioletAtlas,
-    [string]$VioletAnimationPackage
+    [Parameter(Mandatory=$true,ParameterSetName='Desktop')][string]$VioletAtlas,
+    [Parameter(ParameterSetName='Desktop')][string]$VioletAnimationPackage,
+    [Parameter(Mandatory=$true,ParameterSetName='Monitor')][switch]$MonitorOnly
 )
 $ErrorActionPreference = 'Stop'
 $dependency = (Resolve-Path -LiteralPath $DependencyRoot).Path
@@ -50,9 +51,17 @@ try {
     $iconStream = [IO.File]::Create($iconPath)
     try { $icon.Save($iconStream) } finally { $iconStream.Dispose(); $icon.Dispose() }
 } finally { $pen.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
-$arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+','/warn:4',('/win32icon:' + $iconPath),('/out:' + (Join-Path $output 'INTERLINKED.exe')),('/reference:' + $core),('/reference:' + $forms),'/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Net.Http.dll','/reference:System.Web.Extensions.dll',(Join-Path $PSScriptRoot 'Interlinked.cs'),(Join-Path $PSScriptRoot 'MasterTray.cs'))
+$exeName = if ($MonitorOnly) { 'Violet Monitor.exe' } else { 'INTERLINKED.exe' }
+$arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+','/warn:4','/codepage:65001',('/win32icon:' + $iconPath),('/out:' + (Join-Path $output $exeName)),('/reference:' + $core),('/reference:' + $forms),'/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Net.Http.dll','/reference:System.Web.Extensions.dll',(Join-Path $PSScriptRoot 'Interlinked.cs'),(Join-Path $PSScriptRoot 'MasterTray.cs'),(Join-Path $PSScriptRoot 'VioletMonitor.cs'))
+if ($MonitorOnly) { $arguments += '/define:VIOLET_MONITOR' }
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw 'Desktop compilation failed.' }
+Remove-Item -LiteralPath $iconPath
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'INTERLINKED.exe.config') -Destination (Join-Path $output ($exeName+'.config'))
+Copy-Item -LiteralPath $core,$forms,$loader -Destination $output
+Copy-Item -LiteralPath (Join-Path $dependency 'LICENSE.txt') -Destination (Join-Path $output 'WebView2-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $dependency 'NOTICE.txt') -Destination (Join-Path $output 'WebView2-NOTICE.txt')
+if ($MonitorOnly) { Get-Item -LiteralPath (Join-Path $output $exeName); return }
 $atlas=(Resolve-Path -LiteralPath $VioletAtlas).Path
 $atlasImage=[Drawing.Image]::FromFile($atlas)
 try {if($atlasImage.Width -ne 1536 -or $atlasImage.Height -ne 2288){throw 'Use the approved v2 Violet atlas.'}}finally{$atlasImage.Dispose()}
@@ -70,11 +79,6 @@ try {
 } finally {if($animationStream){$animationStream.Dispose()};if($animationResource -and (Test-Path -LiteralPath $animationResource)){Remove-Item -LiteralPath $animationResource}}
 [IO.File]::WriteAllText((Join-Path $output 'INTERLINKED.Master.Worker.exe.config'),'<?xml version="1.0" encoding="utf-8"?><configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/></startup></configuration>',[Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath $atlas -Destination (Join-Path $output 'Violet.png')
-Remove-Item -LiteralPath $iconPath
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'INTERLINKED.exe.config') -Destination $output
-Copy-Item -LiteralPath $core,$forms,$loader -Destination $output
-Copy-Item -LiteralPath (Join-Path $dependency 'LICENSE.txt') -Destination (Join-Path $output 'WebView2-LICENSE.txt')
-Copy-Item -LiteralPath (Join-Path $dependency 'NOTICE.txt') -Destination (Join-Path $output 'WebView2-NOTICE.txt')
 $files = [ordered]@{}
 foreach ($name in @('INTERLINKED.exe','INTERLINKED.exe.config','INTERLINKED.Master.Worker.exe','INTERLINKED.Master.Worker.exe.config','Violet.png','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt','WebView2-NOTICE.txt')) {
     $files[$name] = (Get-FileHash -LiteralPath (Join-Path $output $name) -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -24,7 +24,7 @@ partial class MainWindow
     class MasterTray
     {
         public readonly bool BackgroundEnabled;
-        public MasterTray(MainWindow owner, bool demo, bool background, object api, Action activate, Func<Task<bool>> quit)
+        public MasterTray(MainWindow owner, bool demo, bool background, object api, Action activate, Func<Task<bool>> quit, Action openMirror = null)
         {
             BackgroundEnabled = background;
         }
@@ -46,6 +46,8 @@ partial class MainWindow
     string failure;
     object Api;
     void ActivateWindow() {}
+    void OpenCoolerMirror() {}
+    void CloseCoolerMirror() {}
     void StopAiVoice() {}
     void Phase(string name) {}
     void WriteReceipt() {}

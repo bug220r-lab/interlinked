@@ -24,6 +24,11 @@ namespace InterlinkedDesktop
     internal sealed class Options
     {
         internal bool Demo, Smoke, Background;
+#if VIOLET_MONITOR
+        internal readonly bool MonitorLauncher = true;
+#else
+        internal readonly bool MonitorLauncher = false;
+#endif
         internal string App, Python, DemoState, Receipt, Kit, Identity, MasterWorker, MasterViolet;
         internal static Options Parse(string[] args)
         {
@@ -47,7 +52,9 @@ namespace InterlinkedDesktop
                 else throw new ArgumentException("Unknown desktop option.");
             }
             string exeFolder = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-            o.Kit = Directory.GetParent(exeFolder).FullName;
+            string canonical = @"C:\Users\Jude\Documents\MSI-Project-Library";
+            // A separately packaged monitor uses the same installed service, runtime and instance identity.
+            o.Kit = o.MonitorLauncher ? canonical : Directory.GetParent(exeFolder).FullName;
             if (o.Demo)
             {
                 if (o.App == null || o.Python == null || o.DemoState == null)
@@ -58,7 +65,6 @@ namespace InterlinkedDesktop
             {
                 if (o.App != null || o.Python != null || o.DemoState != null || o.Smoke || o.Receipt != null || o.MasterWorker != null || o.MasterViolet != null)
                     throw new ArgumentException("Custom paths and tests are available only with --demo.");
-                string canonical = @"C:\Users\Jude\Documents\MSI-Project-Library";
                 if (!String.Equals(o.Kit, canonical, StringComparison.OrdinalIgnoreCase) ||
                     !String.Equals(Environment.MachineName, "THIS-MACHINE", StringComparison.OrdinalIgnoreCase) ||
                     !String.Equals(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @"C:\Users\Jude", StringComparison.OrdinalIgnoreCase))
@@ -164,6 +170,34 @@ namespace InterlinkedDesktop
     internal static class Program
     {
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+        private static void ActivateExistingMirror(string key)
+        {
+            string requestName = @"Local\INTERLINKED.CoolerMirror." + key;
+            string visibleName = @"Local\INTERLINKED.CoolerMirror.Visible." + key;
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                EventWaitHandle request;
+                if (EventWaitHandle.TryOpenExisting(requestName, out request))
+                {
+                    using (request)
+                    {
+                        EventWaitHandle visible;
+                        if (EventWaitHandle.TryOpenExisting(visibleName, out visible))
+                        {
+                            using (visible)
+                            {
+                                request.Set();
+                                if (visible.WaitOne(8000)) return;
+                            }
+                            throw new InvalidOperationException("INTERLINKED received the mirror request but the window has not opened. Check the INTERLINKED window for a startup or service error, then open Violet Monitor again.");
+                        }
+                    }
+                }
+                Thread.Sleep(75);
+            }
+            throw new InvalidOperationException("The running INTERLINKED desktop does not offer a cooler mirror. When your current work is finished, choose Exit INTERLINKED from its tray menu, then open Violet Monitor again.");
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -181,22 +215,39 @@ namespace InterlinkedDesktop
                 using (var mutex = new Mutex(true, @"Local\INTERLINKED.Desktop." + key, out first))
                 using (var activate = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\INTERLINKED.Activate." + key))
                 {
-                    if (!first) { activate.Set(); return 0; }
-                    var form = new MainWindow(o, key);
-                    ThreadPool.QueueUserWorkItem(delegate
+                    if (!first)
                     {
-                        while (!form.IsDisposed)
+                        if (o.MonitorLauncher) ActivateExistingMirror(key);
+                        else activate.Set();
+                        return 0;
+                    }
+                    using (var mirrorVisible = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\INTERLINKED.CoolerMirror.Visible." + key))
+                    using (var mirrorRequest = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\INTERLINKED.CoolerMirror." + key))
+                    using (var form = new MainWindow(o, key, mirrorVisible))
+                    {
+                        // Create the handle before a second launch can queue a UI callback.
+                        IntPtr windowHandle = form.Handle;
+                        ThreadPool.QueueUserWorkItem(delegate
                         {
-                            bool signaled;
-                            try { signaled = activate.WaitOne(1000); } catch (ObjectDisposedException) { break; }
-                            if (signaled && form.IsHandleCreated)
-                                try { form.BeginInvoke((Action)delegate { form.ActivateWindow(); }); } catch (InvalidOperationException) { }
-                        }
-                    });
-                    Application.ThreadException += delegate { form.ShowFailure("The desktop interface encountered an error. Its service is still protected. Close MAGIX before using recovery if the interface cannot be restored."); };
-                    Application.Run(form);
-                    mutex.ReleaseMutex();
-                    return form.ExitCode;
+                            var signals = new WaitHandle[] { activate, mirrorRequest };
+                            while (!form.IsDisposed)
+                            {
+                                int signaled;
+                                try { signaled = WaitHandle.WaitAny(signals, 1000); } catch (ObjectDisposedException) { break; }
+                                if (signaled == WaitHandle.WaitTimeout) continue;
+                                try
+                                {
+                                    Action show = signaled == 0 ? (Action)form.ActivateWindow : form.ActivateCoolerMirror;
+                                    form.BeginInvoke(show);
+                                }
+                                catch (InvalidOperationException) { break; }
+                            }
+                        });
+                        Application.ThreadException += delegate { form.ShowFailure("The desktop interface encountered an error. Its service is still protected. Close MAGIX before using recovery if the interface cannot be restored."); };
+                        Application.Run(form);
+                        mutex.ReleaseMutex();
+                        return form.ExitCode;
+                    }
                 }
             }
             catch (Exception e) { MessageBox.Show(e.Message, "INTERLINKED", MessageBoxButtons.OK, MessageBoxIcon.Warning); return 2; }
@@ -286,9 +337,15 @@ namespace InterlinkedDesktop
         private readonly Dictionary<string, object> checks = new Dictionary<string, object>();
         internal int ExitCode = 0;
 
-        internal MainWindow(Options o, string key)
+        private readonly EventWaitHandle mirrorVisible;
+        private VioletMonitor.MonitorWindow monitor;
+        private bool mirrorOnReady;
+        private int mirrorActivationRequests;
+
+        internal MainWindow(Options o, string key, EventWaitHandle mirrorVisible)
         {
-            options = o; profileKey = key;
+            options = o; profileKey = key; this.mirrorVisible = mirrorVisible;
+            mirrorOnReady = o.MonitorLauncher && !o.Background;
             Text = "INTERLINKED" + (o.Demo ? " — DEMO" : "");
             BackColor = Color.FromArgb(6, 14, 10); ForeColor = Color.FromArgb(124, 255, 158);
             Width = 1320; Height = 900; MinimumSize = new Size(850, 600); StartPosition = FormStartPosition.CenterScreen;
@@ -307,9 +364,11 @@ namespace InterlinkedDesktop
             FormClosing += OnClosing;
             FormClosed += delegate
             {
+                CloseCoolerMirror();
                 StopAiVoice();
                 if (aiVoicePollTimer != null) { aiVoicePollTimer.Dispose(); aiVoicePollTimer = null; }
                 if (masterTray != null) masterTray.Dispose();
+                http.Dispose();
                 if (service != null && (!serviceEnded || service.ExitCode != 0)) return;
                 Rectangle normal = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
                 bool saved = windowPreferences.Save(normal, WindowState == FormWindowState.Maximized);
@@ -365,12 +424,12 @@ namespace InterlinkedDesktop
                 var hello = json.Deserialize<Dictionary<string, object>>(line);
                 if (Convert.ToString(hello["format"]) != "interlinked-desktop-startup-v1") throw new InvalidOperationException("Unexpected service startup response.");
                 var uri = new Uri(Convert.ToString(hello["url"]));
-                if (uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.IsDefaultPort || uri.AbsolutePath != "/" || uri.Query != "" || !Regex.IsMatch(uri.Fragment, "^#[A-Za-z0-9_-]{40,100}$"))
+                if (uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.UserInfo.Length != 0 || uri.IsDefaultPort || uri.AbsolutePath != "/" || uri.Query != "" || !Regex.IsMatch(uri.Fragment, "^#[A-Za-z0-9_-]{40,100}$"))
                     throw new InvalidOperationException("The service returned an invalid local address.");
                 origin = uri.GetLeftPart(UriPartial.Authority); token = uri.Fragment.Substring(1);
                 Phase("serviceReady");
                 masterTray = new MasterTray(this, options.Demo, options.Background || !options.Demo,
-                    Api, ActivateWindow, () => Quit(true));
+                    Api, ActivateWindow, () => Quit(true), openMirror: OpenCoolerMirror);
                 masterTray.Start();
                 DrainOutput();
                 if (closeRequestedDuringStartup)
@@ -393,7 +452,73 @@ namespace InterlinkedDesktop
             }
             if (ExitCode != 0 && options.Smoke) { if (origin != null) await Quit(false); else { allowClose = service == null || serviceEnded; if (allowClose) Close(); } }
         }
-        internal void ActivateWindow() { activationRequests++; WindowState = FormWindowState.Normal; Show(); Activate(); }
+        internal void ActivateWindow()
+        {
+            activationRequests++;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Show();
+            Activate();
+        }
+        internal void ActivateCoolerMirror()
+        {
+            mirrorActivationRequests++;
+            OpenCoolerMirror();
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+        private void OpenCoolerMirror()
+        {
+            if (IsDisposed || Disposing || serviceEnded || allowClose || ExitCode != 0) return;
+            if (!ready) { mirrorOnReady = true; return; }
+            IntPtr previousDpi = IntPtr.Zero;
+            try
+            {
+                // Create the mirror HWND in physical display coordinates even when the dashboard uses DPI virtualization.
+                try { previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
+                if (monitor == null || monitor.IsDisposed)
+                {
+                    monitor = new VioletMonitor.MonitorWindow(FetchCoolerFrame);
+                    monitor.FormClosed += delegate
+                    {
+                        monitor = null;
+                        mirrorVisible.Reset();
+                        if (options.MonitorLauncher && !Visible && !allowClose && !serviceEnded && !IsDisposed && !Disposing) ActivateWindow();
+                    };
+                }
+                if (monitor.WindowState == FormWindowState.Minimized) monitor.WindowState = FormWindowState.Normal;
+                monitor.Show();
+                monitor.Activate();
+                mirrorVisible.Set();
+            }
+            finally { if (previousDpi != IntPtr.Zero) SetThreadDpiAwarenessContext(previousDpi); }
+        }
+
+        private void CloseCoolerMirror()
+        {
+            if (monitor != null && !monitor.IsDisposed) monitor.Close();
+            mirrorVisible.Reset();
+        }
+
+        private async Task<HttpResponseMessage> FetchCoolerFrame(string tag, CancellationToken cancellation)
+        {
+            using (var request = new HttpRequestMessage(HttpMethod.Get, origin + "/api/master/frame"))
+            {
+                request.Headers.Add("X-INTERLINKED-Token", token);
+                request.Headers.Add("Origin", origin);
+                if (!String.IsNullOrEmpty(tag))
+                {
+                    if (!Regex.IsMatch(tag, @"^""[0-9]{1,20}""\z")) throw new ArgumentException("Unexpected cooler frame tag.");
+                    request.Headers.IfNoneMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue(tag));
+                }
+                HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+                // Only the picture response crosses into the monitor window.
+                response.RequestMessage = null;
+                return response;
+            }
+        }
+
         private async Task CreateView(Uri uri)
         {
             var environment = await CoreWebView2Environment.CreateAsync(null, profilePath, null);
@@ -403,9 +528,21 @@ namespace InterlinkedDesktop
             var privateOptions = environment.CreateCoreWebView2ControllerOptions(); privateOptions.IsInPrivateModeEnabled = true;
             await view.EnsureCoreWebView2Async(environment, privateOptions);
             Phase("controllerReady"); Configure(view, true);
+            await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if (window === window.top && location.pathname === '/') addEventListener('keydown', event => { if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyM' && !event.repeat) { event.preventDefault(); chrome.webview.postMessage('openCoolerMirror'); } });");
             view.CoreWebView2.NavigationCompleted += async delegate(object sender, CoreWebView2NavigationCompletedEventArgs e)
             {
-                if (e.IsSuccess) { ready = true; if (options.Smoke && !smokeRunning) { smokeRunning = true; await Smoke(); } }
+                if (e.IsSuccess)
+                {
+                    ready = true;
+                    if (mirrorOnReady)
+                    {
+                        mirrorOnReady = false;
+                        OpenCoolerMirror();
+                        if (options.MonitorLauncher && !options.Smoke && monitor != null) { Hide(); monitor.Activate(); }
+                    }
+                    if (options.Smoke && !smokeRunning) { smokeRunning = true; await Smoke(); }
+                }
                 else if (!ready && options.Smoke) { ExitCode = 3; checks["status"] = "FAIL"; checks["failure"] = "Initial navigation failed: " + e.WebErrorStatus; WriteReceipt(); await Quit(false); }
             };
             view.CoreWebView2.Navigate(uri.AbsoluteUri);
@@ -572,7 +709,15 @@ namespace InterlinkedDesktop
                 }
                 finally { deferral.Complete(); }
             };
-            if (main) core.WebMessageReceived += async delegate(object sender, CoreWebView2WebMessageReceivedEventArgs e) { await AiSpeech(core, e.Source, e.WebMessageAsJson); };
+            if (main) core.WebMessageReceived += async delegate(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+            {
+                if (e.WebMessageAsJson == "\"openCoolerMirror\"")
+                {
+                    if (view != null && Object.ReferenceEquals(core, view.CoreWebView2) && Local(e.Source, true) && new Uri(e.Source).AbsolutePath == "/") OpenCoolerMirror();
+                    return;
+                }
+                await AiSpeech(core, e.Source, e.WebMessageAsJson);
+            };
             core.NavigationStarting += delegate(object sender, CoreWebView2NavigationStartingEventArgs e) { if (!Local(e.Uri, true)) { e.Cancel = true; blockedNavigation++; } if (main && !e.Cancel) StopAiVoice(); };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += delegate(object sender, CoreWebView2WebResourceRequestedEventArgs e)
@@ -622,12 +767,16 @@ namespace InterlinkedDesktop
 
         internal void ShowFailure(string text)
         {
+            if (options.MonitorLauncher && text.IndexOf("Another INTERLINKED GUI is already running", StringComparison.OrdinalIgnoreCase) >= 0)
+                text = "The installed INTERLINKED service already owns its session or its state lock is unavailable. When current work is finished, exit the running INTERLINKED service normally, close this window, then open Violet Monitor again.";
+            if (options.MonitorLauncher && !Visible && !IsDisposed && !Disposing) { Show(); Activate(); }
             status.Text = text; status.BringToFront();
             if (view != null) view.Visible = false;
             reopen.Visible = view != null && ready && !serviceEnded; reopen.BringToFront();
         }
         private void OnServiceExited()
         {
+            CloseCoolerMirror();
             StopAiVoice();
             if (!ready && !allowClose)
             {
@@ -720,11 +869,26 @@ namespace InterlinkedDesktop
                 await WaitFor(delegate { return Task.FromResult(aiSpeechRejected >= rejectedMessages + 4); }, "restricted speech bridge refusals");
                 checks["webMessagesRestricted"] = aiSpeechInvoked == spokenMessages && view.CoreWebView2.Settings.IsWebMessageEnabled;
                 await view.ExecuteScriptAsync("document.getElementById('library-view-tab').click()");
-                int activated = activationRequests;
+                CloseCoolerMirror();
+                await view.ExecuteScriptAsync("document.getElementById('master-view-tab').click()");
+                if (!await JsBool("!document.getElementById('master-open-mirror').hidden")) throw new InvalidOperationException("MASTER mirror command is unavailable.");
+                await view.ExecuteScriptAsync("document.getElementById('master-open-mirror').click()");
+                await WaitFor(delegate { return Task.FromResult(monitor != null && monitor.Visible); }, "cooler mirror window");
+                var firstMirror = monitor;
+                checks["coolerMirrorOpened"] = true;
+                if (options.MasterWorker != null)
+                {
+                    await WaitFor(delegate { return Task.FromResult(monitor.HasLiveFrame); }, "decoded worker frame in cooler mirror");
+                    checks["coolerMirrorLiveFrame"] = true;
+                }
+                await view.ExecuteScriptAsync("document.getElementById('master-open-mirror').click(); document.getElementById('library-view-tab').click()");
+                int activated = options.MonitorLauncher ? mirrorActivationRequests : activationRequests;
                 var secondInfo = new ProcessStartInfo(Application.ExecutablePath, "--demo --app " + Quote(options.App) + " --python " + Quote(options.Python) + " --demo-state " + Quote(options.DemoState)) { UseShellExecute = false, CreateNoWindow = true };
                 using (var second = Process.Start(secondInfo)) { await Task.Run(delegate { if (!second.WaitForExit(10000)) throw new InvalidOperationException("Second instance did not exit."); }); if (second.ExitCode != 0) throw new InvalidOperationException("Second instance failed."); }
-                await WaitFor(delegate { return Task.FromResult(activationRequests > activated); }, "single-instance activation");
+                await WaitFor(delegate { return Task.FromResult((options.MonitorLauncher ? mirrorActivationRequests : activationRequests) > activated); }, "single-instance activation");
                 checks["singleInstanceActivation"] = true;
+                checks["coolerMirrorReused"] = Object.ReferenceEquals(firstMirror, monitor);
+                CloseCoolerMirror();
                 checks["localNavigationOnly"] = !Local("https://example.com", true) && !Local(origin + ".evil/", true) && !Local(origin + "/api/state", true);
                 int blocked = blockedNavigation;
                 view.CoreWebView2.Navigate("https://example.com/");
@@ -777,6 +941,7 @@ namespace InterlinkedDesktop
                 await view.ExecuteScriptAsync("document.getElementById('done').click()");
                 await WaitFor(async delegate { return !Convert.ToBoolean((await State())["busy"]); }, "Done completion");
                 checks["doneFinishesSession"] = true;
+                await WaitFor(async delegate { return await JsBool("!state.busy && !mutation && !document.getElementById('save').disabled"); }, "Save enabled after Done");
                 await view.ExecuteScriptAsync("document.getElementById('save').click()");
                 await WaitFor(async delegate { var s = await State(); var job = s["operation"] as Dictionary<string, object>; return job != null && Convert.ToString(job["action"]) == "save" && !Convert.ToBoolean(s["busy"]); }, "save completion");
                 checks["explicitSave"] = true;

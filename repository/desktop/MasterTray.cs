@@ -26,12 +26,13 @@ namespace InterlinkedDesktop
 
         internal MasterTray(Form window, bool synthetic, bool background,
             Func<string, object, Task<HttpResponseMessage>> call,
-            Action activate, Func<Task<bool>> quit, Action<bool> applyStartup = null)
+            Action activate, Func<Task<bool>> quit, Action<bool> applyStartup = null, Action openMirror = null)
         {
             demo = synthetic; api = call; BackgroundEnabled = background;
             startupPreference = applyStartup ?? ApplyStartup;
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open INTERLINKED", null, delegate { activate(); });
+            if (openMirror != null) menu.Items.Add("Open cooler mirror", null, delegate { openMirror(); });
             menu.Items.Add("Disconnect cooler", null, async delegate
             {
                 try { using (var response = await api("/api/master/display", new { connect = false })) { } }

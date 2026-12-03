@@ -787,14 +787,14 @@
     {
       "path": "repository/app/web/app.js",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 176513,
-      "sha256": "eafb825b04785b1d5b078fd370ce5784bc564eb05c0a7b74f6e9df507975911a"
+      "bytes": 176740,
+      "sha256": "b6a648d4e7c6443cbe454268cc0ec6550cfe610b9fc260047e87d0288182a982"
     },
     {
       "path": "repository/app/web/index.html",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 47525,
-      "sha256": "561855d17fdd8583ebf8f7f67ece4b0ec8afc28b12cfc49db64f005f58b9104b"
+      "bytes": 47630,
+      "sha256": "71346eaab4ed9c7d7b404c97c818e352ea2f6e33dc5840ac8233a0f889f47ccd"
     },
     {
       "path": "repository/app/web/style.css",
@@ -931,8 +931,8 @@
     {
       "path": "repository/desktop/Build-Desktop.ps1",
       "origin": "reviewed WebView2 desktop host, tests and guarded publication",
-      "bytes": 6976,
-      "sha256": "baca41869dd8acd16e9aa6c37be886c0e6daf12ed65abfd5779df101fff2feec"
+      "bytes": 7466,
+      "sha256": "69662968657cbdd26c46a8a94d6924e95f78d2e5e457de665d2e480087f3817c"
     },
     {
       "path": "repository/desktop/Build-MasterWorker.ps1",
@@ -953,6 +953,12 @@
       "sha256": "8734b334584b094acfe9416f988cae9232bcea18707b8c384ae78da6e5ff9024"
     },
     {
+      "path": "repository/desktop/Build-VioletMonitor.ps1",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 353,
+      "sha256": "1c8c4c7704ab4865c707ab637d7a7448b2a1d9f3f662364b142d6956ef334a6d"
+    },
+    {
       "path": "repository/desktop/CoolerStartupSetup.cs",
       "origin": "Reviewed cooler startup source and isolated fixtures",
       "bytes": 24894,
@@ -961,8 +967,8 @@
     {
       "path": "repository/desktop/DesktopStartupFixture.cs",
       "origin": "Priority 2 regression coverage",
-      "bytes": 6508,
-      "sha256": "91541db77d27d9425c0d07cd633f4141076acf3f6b3d9de2b21d3d9080041f14"
+      "bytes": 6597,
+      "sha256": "112de8a6c275a2670129e47c6a4e6dcf69b54de7e368d411ac216555207671a5"
     },
     {
       "path": "repository/desktop/INTERLINKED.exe.config",
@@ -973,8 +979,8 @@
     {
       "path": "repository/desktop/Interlinked.cs",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 65443,
-      "sha256": "8fd7e0607a0891913dafce9e594b1b19b350b2892891d80710fc548cfeeed167"
+      "bytes": 74731,
+      "sha256": "6a833c562d03edd1b45027372dca3dd2665d7b0a10033d36dceaec3e36b4b470"
     },
     {
       "path": "repository/desktop/MSI-SENSORS.md",
@@ -1021,8 +1027,8 @@
     {
       "path": "repository/desktop/MasterTray.cs",
       "origin": "Existing pending application source retained during MSI observer integration",
-      "bytes": 5585,
-      "sha256": "f7b84ed4cf43bb661547ad7eacafae3aef65a87791371d55d0748a92646fa516"
+      "bytes": 5719,
+      "sha256": "2e645bc61bb7a4bb78cb66816d0cfa947f7369533e4443e81b71dfd6e3d04456"
     },
     {
       "path": "repository/desktop/MasterTrayTests.cs",
@@ -1117,8 +1123,8 @@
     {
       "path": "repository/desktop/README.md",
       "origin": "reviewed WebView2 desktop host, tests and guarded publication",
-      "bytes": 39568,
-      "sha256": "54c4137a988a5a070937ed0df78a66d0f36c5af70ce01d7bc65592084199d02c"
+      "bytes": 41518,
+      "sha256": "34f3b1776eb4c012840aac2af52daa2f2fc5a3b786ae5e0aaa92a5ca1ab58abc"
     },
     {
       "path": "repository/desktop/SensorStartup.cs",
@@ -1153,8 +1159,8 @@
     {
       "path": "repository/desktop/Test-Desktop.ps1",
       "origin": "reviewed WebView2 desktop host, tests and guarded publication",
-      "bytes": 5878,
-      "sha256": "9b0f3b911ed76ddbc90afa50ab21f2fc81b0d53b9f5e157e6fc422170b48047d"
+      "bytes": 5944,
+      "sha256": "f764cfce431f55ba3c3c5bb5de4830d019507c3da3f27c9e8fe62c8c285864b1"
     },
     {
       "path": "repository/desktop/Test-Master-HelperCleanup.ps1",
@@ -1229,6 +1235,12 @@
       "sha256": "3e20e9100e2fc52981380884a332eeab679dd37e8b2a6285784bf742f4191656"
     },
     {
+      "path": "repository/desktop/Test-VioletMonitor.ps1",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 13612,
+      "sha256": "078f0a8afb7df74805802d4dc395f916de3d0e46d99366fdbf9baaf9da47da18"
+    },
+    {
       "path": "repository/desktop/Test-VioletWebPolish.ps1",
       "origin": "Authored native Violet Web contract fixture",
       "bytes": 2024,
@@ -1245,6 +1257,12 @@
       "origin": "Reviewed native Violet animation resource, playback and tests",
       "bytes": 32014,
       "sha256": "7ac5595cd1a16fd093b6b709c4ae0b7c239c620d883c06b7aea2d44a139a2528"
+    },
+    {
+      "path": "repository/desktop/VioletMonitor.cs",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 21400,
+      "sha256": "9efe897b78424d37da5771922c883e029b5b1d62b39b1679f134e74ba598742b"
     },
     {
       "path": "repository/desktop/VioletStatusFixture.cs",
@@ -1998,8 +2016,8 @@
     }
   ],
   "summary": {
-    "files": 332,
-    "bytes": 5299743,
+    "files": 335,
+    "bytes": 5347457,
     "pythonSourcesParsed": 140
   },
   "preservedBaseline": "The original import manifests remain exact. Superseded imported bytes are retained by SHA-256 under repository/provenance.",

@@ -1165,6 +1165,11 @@ async function masterFetchFrame(){
 // END MASTER INTERFACE
 if($('master-view')){
  $('library-view-tab').addEventListener('click',()=>masterSetView(false));$('master-view-tab').addEventListener('click',()=>masterSetView(true));
+ const mirrorButton=$('master-open-mirror');
+ if(globalThis.chrome?.webview?.postMessage){
+  mirrorButton.hidden=false;
+  mirrorButton.addEventListener('click',()=>globalThis.chrome.webview.postMessage('openCoolerMirror'));
+ }
  $('master-connect').addEventListener('click',()=>masterRequest(async()=>{await api('/api/master/display',{connect:true});await masterPoll();}).catch(masterError));$('master-disconnect').addEventListener('click',()=>masterRequest(async()=>{await api('/api/master/display',{connect:false});await masterPoll();}).catch(masterError));
  $('master-save-settings').addEventListener('click',()=>masterSaveSettings().catch(masterError));$('master-save-capture').addEventListener('click',()=>masterSaveCapture().catch(masterError));$('master-add-project').addEventListener('submit',event=>masterAddProject(event).catch(masterError));
  $('master-refresh-sources').addEventListener('click',()=>masterRequest(async()=>{await api('/api/master/display',{action:'capture_sources'});await masterPoll();}).catch(masterError));
