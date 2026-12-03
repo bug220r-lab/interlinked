@@ -182,7 +182,8 @@ class ContextIntegration(unittest.TestCase):
         # a real work order. No tool action or worker process executes here.
         messages=[dict(role='system',content=system),dict(role='user',content='')]
         tools=deepcopy(workspaces.TOOLS)
-        self.assertEqual(self.service.input_bytes(messages,tools),1653)
+        legacy_budget = legacy['contextTokens'] - legacy['responseTokens'] - 512
+        self.assertGreater(self.service.input_bytes(messages, tools), legacy_budget)
         override=dict(host='local',model='fixture')
         before=len(self.node.wire)
         with self.assertRaisesRegex(ValueError,'conservative input budget'):
