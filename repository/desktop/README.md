@@ -26,18 +26,20 @@ Use an absent or empty output folder. `-VioletAtlas` is mandatory and must ident
 
 ## Violet Web on a monitor
 
-Open **Violet Monitor.exe** while INTERLINKED is running. Move its window onto the monitor you want, then press **F11** or double-click the picture for full screen. **Esc** restores the window. The **View** menu, available by right-click in full screen, offers **1920 × 1080** (key **1**) and **2560 × 1440** (key **2**). Both modes draw the interface at the selected resolution and fit the 16:9 picture to the window. The initial resolution follows the screen under the pointer when the viewer opens.
+Violet Monitor displays the complete 480 × 480 JPEG produced by the cooler renderer. Chat titles, machine readings, animations and layout changes come from that picture. By default the mirror stretches all four edges to a 16:9 frame. **View → Fit original proportions** keeps the square picture centered with side bars. Scaling enlarges the pixels and lettering in the cooler image.
 
-The standalone Windows viewer reads the current user's `%LOCALAPPDATA%\INTERLINKED\MASTER-status\snapshot.json`. Project cards, observed working chats, loaded models, node request counts and available local temperatures use the existing feed. The feed omits individual chat titles, GPU load, VRAM and MSI temperatures. A dash marks an unavailable reading. Closing the viewer releases its window and animation resources. The installed MASTER worker continues to own the cooler.
+Open **Violet Monitor.exe** on THIS-MACHINE to start the mirror and the installed INTERLINKED service together. The dashboard is available from the INTERLINKED tray icon. A mirror-enabled desktop session can also open the view from its tray menu or the **Open cooler mirror** button on the updated MASTER page. If an older desktop or browser session is already running, finish any active work and exit it normally before starting the mirror launcher.
 
-Build the viewer in a local output folder with the .NET Framework x64 compiler. Supply the reviewed Violet v1.2.0 artwork directory to embed the aperture plate and animated states. A source-only build uses the installed Violet atlas as a fallback.
+Move the mirror to the desired screen. Press **1** for 1920 × 1080 or **2** for 2560 × 1440. **F11** or a double-click enters fullscreen. **Esc** restores the window. Right-click the picture for the View options in fullscreen.
+
+The mirror reads the same authenticated `/api/master/frame` feed as the desktop’s cooler preview. It can display the rendered picture while the dashboard is in the tray or the physical LCD is disconnected. Waiting or unavailable means that a current frame could not be obtained. The existing worker owns USB delivery.
+
+Build on Windows with the verified WebView2 SDK described above, then run the focused mirror tests in a fresh fixture folder. Keep the companion DLLs and configuration file beside the executable.
 
 ```powershell
-.\repository\desktop\Build-VioletMonitor.ps1 -OutputDirectory .\outputs\VioletMonitor
+.\repository\desktop\Build-VioletMonitor.ps1 -DependencyRoot .\.handoff\desktop-build\deps\webview2 -OutputDirectory .\outputs\VioletMonitor
 powershell.exe -NoProfile -File .\repository\desktop\Test-VioletMonitor.ps1 -Executable '.\outputs\VioletMonitor\Violet Monitor.exe' -OutputDirectory .\.handoff\monitor-check
 ```
-
-For the artwork shown on the cooler, follow the [Violet cooler v1.2.0 build instructions](https://github.com/bug220r-lab/interlinked/blob/7992280a98aeba3c0e07d7450107d9f264faa92c/repository/desktop/releases/violet-cooler/README.md). Pass the resulting `build-inputs` directory to the monitor builder using `-ArtworkDirectory` and a fresh output folder. The builder checks all seven resource hashes before embedding them.
 
 ## MASTER command deck
 
