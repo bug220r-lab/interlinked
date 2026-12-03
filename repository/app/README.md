@@ -211,13 +211,24 @@ Run configuration, MASTER/HTTP, web-interface and tray fixtures in fresh private
 
 The native worker receives a separate allowlisted `coolerDisplay` enrichment.
 It is absent from MASTER state, persisted lifecycle snapshots and plugin exports.
-Active registered-project session IDs may resolve a visible Codex chat name
-through a read-only exact-ID metadata query, cached in memory for ten seconds
-and bounded to 64 names of 160 cleaned characters. The supported desktop schema
-stores the visible name in `threads.name`; its legacy `title` column can contain
-the initial prompt and is deliberately never read. Missing, archived, locked or
-changed-schema metadata falls back to **CODEX CHAT**. Message, preview, rollout
-and transcript fields are never consulted. Name changes cannot renew activity.
+In Violet Web, **PARTIAL** describes activity coverage. It appears when any
+registered project has gone three minutes without an observed Codex session,
+when a feed reports incomplete activity, or when lifecycle records were lost
+or omitted. A quiet project can keep the badge visible while active cards
+continue to update. Hardware readings expire independently.
+
+Violet looks up the visible Codex name (`threads.name`) for each observed,
+active chat in a registered project. An unnamed subagent uses the last task
+name in its Codex agent path, such as **Check sensors** for
+`/root/check_sensors`, or its assigned nickname. When the lookup yields no
+name, the card shows **Chat** or **Agent** with six characters from its display
+ID. The same card keeps that ID across refreshes.
+
+The read-only lookup uses exact thread IDs and caches up to 64 names of 160
+cleaned characters for ten seconds. A Codex rename can appear on the next
+refresh after the cache expires. Message text, previews, rollouts and the
+legacy prompt-bearing `title` field are excluded. Only lifecycle events
+determine whether the chat is active.
 
 The same private enrichment carries cached per-field hardware readings for
 THIS-MACHINE and MSI. The sampler is separate from model inventory and cooler

@@ -72,9 +72,38 @@ class CoolerTitleResolver:
         cleaned = ''.join(' ' if unicodedata.category(c).startswith('C') else c for c in value)
         return ' '.join(cleaned.split())[:160] or None
 
-    def resolve(self, candidates, now=None):
+    @staticmethod
+    def task_label(path):
+        # Codex task paths use /root/task[/nested_task]. Only the final
+        # identifier belongs on the display.
+        if not isinstance(path, str) or not re.fullmatch(r'/root(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,63})+', path):
+            return None
+        leaf = path.rsplit('/', 1)[1].replace('_', ' ').replace('-', ' ')
+        label = ' '.join(leaf.split())
+        return label[0].upper() + label[1:]
+
+    def _read_names(self, connection, sessions, child):
+        task_path = nickname = 'NULL'
+        if child:
+            fields = {row[0] for row in connection.execute(
+                "SELECT name FROM pragma_table_info('threads') WHERE name IN ('agent_path','agent_nickname')")}
+            if 'agent_path' in fields:
+                task_path = 'CASE WHEN length(agent_path) <= 512 THEN agent_path END'
+            if 'agent_nickname' in fields:
+                nickname = 'substr(agent_nickname,1,640)'
+        placeholders = ','.join('?' for _ in sessions)
+        # The legacy title column can contain the first prompt. Read only
+        # display metadata, with the two agent fields scoped to observed children.
+        rows = connection.execute(
+            f'SELECT id,substr(name,1,640),updated_at,archived,{task_path},{nickname} '
+            f'FROM threads WHERE id IN ({placeholders})', sessions)
+        for session, name, _, archived, path, nick in rows:
+            if type(archived) is int and archived == 0:
+                yield session, self.title(name) or self.task_label(path) or self.title(nick)
+
+    def resolve(self, candidates, now=None, *, child_nodes=()):
         now = time.monotonic() if now is None else now
-        candidates = {node: session for node, session in list(candidates.items())[:64]
+        candidates = {node: (session, node in child_nodes) for node, session in list(candidates.items())[:64]
                       if isinstance(node, str) and re.fullmatch(r'codex-[a-f0-9]{24}', node)
                       and isinstance(session, str) and ID.fullmatch(session)}
         with self.lock:
@@ -94,21 +123,17 @@ class CoolerTitleResolver:
                     connection = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=.05)
                     deadline = time.monotonic() + .05
                     connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-                    placeholders = ','.join('?' for _ in missing)
-                    # In the desktop's current schema, `name` is the visible
-                    # chat title. The legacy `title` column can contain the
-                    # initial prompt and must never be used as a fallback.
-                    rows = connection.execute('SELECT id,substr(name,1,640),updated_at,archived FROM threads WHERE id IN (' + placeholders + ')', missing)
-                    for session, title, updated, archived in rows:
-                        if session in requested and type(archived) is int and archived == 0:
-                            self.cache[session] = (now + 10, self.title(title))
+                    for child in (False, True):
+                        sessions = [session for session, is_child in missing if is_child == child]
+                        if sessions:
+                            for session, label in self._read_names(connection, sessions, child):
+                                self.cache[session, child] = (now + 10, label)
                 except (OSError, ValueError, sqlite3.Error):
                     pass
                 finally:
                     if connection is not None:
                         connection.close()
-            return {node: self.cache[session][1] for node, session in candidates.items()
-                    if session in self.cache and self.cache[session][1]}
+            return {node: self.cache[key][1] for node, key in candidates.items() if self.cache[key][1]}
 
 
 def timestamp(value):
@@ -2123,7 +2148,14 @@ class MasterService:
             if 0 <= age <= EVENT_TTL and (row.get('status') in ('working', 'waiting') or
                     row.get('status') == 'turn_finished' and age < 3):
                 candidates[node_id] = child
-        titles = {} if self.runtime.demo else self._cooler_titles.resolve(candidates)
+        titles = {}
+        if not self.runtime.demo:
+            children = {node for node in candidates if nodes[node]['kind'] == 'codex_child'}
+            titles = self._cooler_titles.resolve(candidates, child_nodes=children)
+            for node in candidates:
+                if node not in titles:
+                    role = 'Agent' if node in children else 'Chat'
+                    titles[node] = f'{role} {node[-6:].upper()}'
         resources = []
         ai_service = getattr(self, 'ai_service', None)
         if ai_service is not None and hasattr(ai_service, 'cooler_resources'):
