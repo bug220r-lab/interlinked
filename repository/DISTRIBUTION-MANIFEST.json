@@ -1,8 +1,8 @@
 {
   "format": "interlinked-distribution-manifest-v1",
-  "createdUtc": "2026-12-03T06:12:59.871006+00:00",
+  "createdUtc": "2026-12-03T06:14:58.518841+00:00",
   "scope": "Reviewed project hub, MW5, read-only MSI Jobs, MASTER observatory and restricted local Violet bridge, Windows rendering/capture/sensor worker, desktop host and guarded publication; private telemetry, payloads, credentials and binaries excluded. Additive Buddy companion, lock-owner media ingestion and authenticated project work report. Independent Stats workspace, contained native process lifecycle and guarded v6 application publication. Revision-checked settings, separate local recovery histories, MASTER review inbox and lifecycle validity guards. Reviewed cooler rendering and scheduling, observed subagent summaries, exact cooler-only publication and optional fixed-function startup setup. Media inbox project reports distinguish stored, searchable and delivered outcomes; current launcher publication dependency pins advance together while installed startup and sensor pins remain separate. AI workspace v8: local-model calibration/routing, scoped project context, isolated reviewed workers, paired TLS nodes and desktop image/audio/voice controls; private state and runtime payloads excluded. Violet AI v9: durable scoped operations, user-only local IPC and separate stdio plugin; exact model unload ownership and UI confirmation. Buddy AI native read-only facade, captured settings and byte-budget metadata; exact guarded launcher pin migration with retained startup dependencies. Selectable Command Deck and Violet Web cooler layouts, bounded content-free AI observations, confirmed lifecycle graph, fenced USB recovery and explicit delivery evidence. Violet Web polish: active-only stable density layouts, private exact-ID visible-chat metadata, bounded state animations, independent cached per-field hardware telemetry and separately pinned MSI CPU sensor delivery. Remote telemetry projects authenticated server-clock ages conservatively onto the GUI clock without relaxing five-second freshness or changing host clocks. Approved Violet Web visual fidelity: centered sparse composition, visual project association spokes, denser faster web particles and larger resource cards with VRAM padding. Installed visual candidate is frozen separately and excludes retained unfinished USB cleanup work in the checkout. Reviewed owned-helper graceful shutdown, retained cleanup ownership, serialized startup/recovery and numerical subagent count presentation; synthetic checks remain separate from physical acceptance. Approved visible card/hub ports and badge-aware exterior routing preserve native appearance and confirmed traffic semantics. Approved borderless card-to-Violet routes converge beneath opaque artwork, retain badge-aware exterior gutters, and preserve the concurrent installed AI bridge update. MSI CPU-only package-DTS publisher uses a pinned signed IntelMSR module and separately installed signed PawnIO driver; protected exact-hash migration preserves app/node/USB boundaries and the vendor rollback bytes. Prompt-aware Auto picker candidate: shared Balanced/Fast/Best quality routing, exact manual override, fixed classifier profile, durable selections and Buddy compatibility. Project evaluation evidence stays private; source/package checks do not establish installed model-quality acceptance. Reviewed embedded Violet 30 FPS coherent-pose artwork, bounded source-key resources, truthful animation selection and isolated physical acceptance; original atlas and transport retained. History v10: verified folder/ZIP intake, passive adapters, reviewed memories, immutable hybrid indexes, paired MSI replication, local-only client gateway, exact citations and explicit copy handoff. Private archive/dependency payloads stay outside Git; synthetic checks do not imply installed or human retrieval acceptance. November 2 audit repairs: transactional ordered exclusions, durable remote-worker recovery, exact model qualification, display request fencing, owned replica staging and eligibility-safe memory checkpoints. Coordinated UI, log, task, capability, vector, Git, sensor and matte optimizations; matched v10 package dependency validation. Source publication only. Includes the reviewed Fetch, History and desktop startup fixes and their regression coverage. Includes exact-model context profiles, History storage selection and migration, StarNet task packets, revised Violet display and telemetry handling, and v11 publication checks. Violet card labels now resolve from bounded chat and subagent metadata.",
-  "previousManifestSha256": "e44fc4ac5babc1125c416e0ab971494facac825f21f4f31fe4129b14b0b50d67",
+  "previousManifestSha256": "265bcd14273f52caaa7fad7923add57e9bb726ad9c9d643cffb0a07fbdeaca3b",
   "files": [
     {
       "path": ".gitattributes",
@@ -577,8 +577,8 @@
     {
       "path": "repository/app/test_history_import.py",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 25389,
-      "sha256": "f9a6078784cee64fc9ede934e4c4a23bd3971a1b2a206d7d0370c2d7cae4e5b7"
+      "bytes": 25623,
+      "sha256": "e2582acf305230ee9022db18b2ab93dc4f5007c3cde9319834acd0ac6a5c25cf"
     },
     {
       "path": "repository/app/test_history_migrate.py",
@@ -1999,7 +1999,7 @@
   ],
   "summary": {
     "files": 332,
-    "bytes": 5299509,
+    "bytes": 5299743,
     "pythonSourcesParsed": 140
   },
   "preservedBaseline": "The original import manifests remain exact. Superseded imported bytes are retained by SHA-256 under repository/provenance.",
