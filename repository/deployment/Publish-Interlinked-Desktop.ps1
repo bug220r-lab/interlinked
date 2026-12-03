@@ -25,6 +25,7 @@ $allowed=@('INTERLINKED.cmd','INTERLINKED-Browser.cmd','INTERLINKED-App/interlin
  'INTERLINKED-App/interlinked_ai_bridge.py','INTERLINKED-App/interlinked_ai_ipc.py','INTERLINKED-App/ai_bridge.py',
  'INTERLINKED-App/interlinked_history_import.py','INTERLINKED-App/interlinked_history_store.py','INTERLINKED-App/interlinked_history_service.py',
  'INTERLINKED-App/interlinked_history_runtime.py','INTERLINKED-App/interlinked_history_gateway.py',
+ 'INTERLINKED-App/interlinked_ai_context.py','INTERLINKED-App/web/ai_context.js',
  'INTERLINKED-App/web/index.html','INTERLINKED-App/web/app.js','INTERLINKED-App/web/style.css',
  'INTERLINKED-Desktop/INTERLINKED.exe','INTERLINKED-Desktop/INTERLINKED.exe.config',
  'INTERLINKED-Desktop/INTERLINKED.Master.Worker.exe','INTERLINKED-Desktop/INTERLINKED.Master.Worker.exe.config','INTERLINKED-Desktop/Violet.png',
@@ -33,10 +34,12 @@ $allowed=@('INTERLINKED.cmd','INTERLINKED-Browser.cmd','INTERLINKED-App/interlin
  'INTERLINKED-Desktop/WebView2-NOTICE.txt','INTERLINKED-Desktop/DESKTOP-CHECKSUMS.json')
 $context=[pscustomobject]@{Workspace=$workspace;Kit=$kit;Allowed=$allowed;ClientFileCount=52;
  FetchBaseline=@{ClientSealSha256='117fae5878f268778f32cda9ff4cbab2641ed6b8f06d2b9ee9cfd42fa810dfb6';
-               LauncherSha256='2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9';
+               LauncherSha256='f3e16d492e2d801ea820fd2d71a7e7613dd71176edd74e92f2d1f0971c8088cf';
+               PreviousLauncherSha256='2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9';
                BaseSha256='973753cc6e3104f49a31a8a627f17d1b0a8044b2c5a621d6c2726d4f11bf8643'};
  ClientSealSha256='362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc';
- Pins=@{'magix_projects.py'='0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f';
+ PreviousLauncherSha256='0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f';
+ Pins=@{'magix_projects.py'='2ecea86d60f182e1e0d96e182ccc0dbe3d92af25f7f6e65a5f17cc3eaf589023';
         'magix_workspace.py'='c60fb2559a90a2301aa3d741c1d2e676e5ed90559fb40a63e27ef83d75f697aa';
         'MAGIX-All-Projects-Index.json'='bccb71983d23a3baa88926aca4d14fe6ce95d003e46e1d3d696350e47b746a83'}}
 # Exact reviewed Buddy integration. Migration hashes are source constants, never
@@ -44,10 +47,10 @@ $context=[pscustomobject]@{Workspace=$workspace;Kit=$kit;Allowed=$allowed;Client
 if($MigrateBuddyLauncher){
     $migration=[pscustomobject]@{
         path='magix_projects.py'
-        beforeSha256='b1ca74f6169a39199f464c7420633013fc0d945b58e624dfca53c78997dcb819'
-        afterSha256='0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f'
-        beforeBuddySha256='ed897501febcaa7084c84508dd86ceba1122113d2e0da06843e1b077e1973bfc'
-        afterBuddySha256='f4dc148f5be75929d4e323440314956f56d551e4354086d3149a1bdfa0ab1d49'
+        beforeSha256='0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f'
+        afterSha256='2ecea86d60f182e1e0d96e182ccc0dbe3d92af25f7f6e65a5f17cc3eaf589023'
+        beforeBuddySha256='f4dc148f5be75929d4e323440314956f56d551e4354086d3149a1bdfa0ab1d49'
+        afterBuddySha256='31d03fb2bee8ef4bc168ffe69b16c5e9906d03320bf0613cd466c393ed4da716'
     }
     if($migration.afterSha256 -cnotmatch '^[a-f0-9]{64}$' -or $migration.afterBuddySha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Freeze and review the exact Buddy and launcher hashes before enabling this migration.'}
     $context.Pins['magix_projects.py']=$migration.beforeSha256

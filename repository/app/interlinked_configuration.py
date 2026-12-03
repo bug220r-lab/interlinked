@@ -186,9 +186,11 @@ class ConfigStore:
                             candidate.close()
                             raise
                         stream = candidate
-                except OSError:
+                except OSError as exc:
+                    if not (isinstance(exc, BlockingIOError) or getattr(exc, 'winerror', None) in (32, 33)):
+                        raise
                     if time.monotonic() >= deadline:
-                        raise OSError('Configuration metadata is busy; retry after the other request finishes.')
+                        raise BlockingIOError('Configuration metadata is busy; retry after the other request finishes.') from exc
                     time.sleep(.01)
             try:
                 info = os.fstat(stream.fileno())

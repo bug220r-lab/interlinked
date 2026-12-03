@@ -678,9 +678,13 @@ class BuddyAI:
         input_budget = max(512, settings['contextTokens'] - settings['responseTokens'] - 512)
         overhead = len((AI_SYSTEM + '\n' + ai_json.dumps([AI_TOOL], ensure_ascii=False)).encode('utf-8'))
         hosts = getattr(self.ai, 'hosts', {})
-        models = ai_copy.deepcopy(self.ai.models())
+        models = ai_copy.deepcopy(self.ai.models(required_capabilities={'text','tools'})
+                                  if hasattr(self.ai, 'bind_context') else self.ai.models())
         for model in models:
             model['available'] = bool(hosts.get(model['host'], {}).get('available') and not model.get('stale', True))
+            selected = model.get('contextProfile') or {}
+            model['input_budget_bytes'] = selected.get('inputBudgetBytes', input_budget)
+            model['request_overhead_bytes'] = overhead
         return dict(format=AI_FORMAT, available=True, models=models,
                     routingCapabilities=dict(version=1, modes=list(AI_ROUTING_MODES), continuation=True),
                     input_budget_bytes=input_budget, request_overhead_bytes=overhead,
@@ -739,7 +743,22 @@ class BuddyAI:
                 tail = exchange[count:]
                 ai_need(prefix_hash == parent.get('continuation_prefix_hash') and len(tail) == len(parent['message']['tool_calls']) and
                         all(item['role'] == 'tool' for item in tail), 'Buddy continuation must complete the recorded tool exchange.')
-            model = self.ai.route({'text', 'tools'}, dict(host=parent['model']['host'], model=parent['model']['id']) if parent else body) if parent or body.get('model') else None
+            initial_routing = None
+            if parent and parent.get('contextProfile') and hasattr(self.ai, 'bind_context'):
+                model = self.ai.model(parent['model']['host'], parent['model']['id'])
+                ai_need(model is not None, 'Continuation model is unavailable.')
+                current_context = snapshot.get('contextProfiles') or self.ai.context_status()
+                ai_need(current_context['revision'] == parent['contextProfile']['registryRevision'],
+                        'Continuation context configuration changed; start a new turn.')
+                model = dict(model, contextProfile=ai_copy.deepcopy(parent['contextProfile']), contextProfilePinned=True)
+            elif not parent and body.get('model') and hasattr(self.ai, 'bind_context'):
+                model, initial_routing = self.ai.select_for_request({'text','tools'}, body,
+                    next((item['content'] for item in reversed(messages) if item['role'] == 'user'), ''),
+                    settings_snapshot=snapshot,
+                    request_messages=[dict(role='system', content=AI_SYSTEM)] + messages,
+                    request_tools=[AI_TOOL], purpose='buddy')
+            else:
+                model = self.ai.route({'text', 'tools'}, dict(host=parent['model']['host'], model=parent['model']['id']) if parent else body) if parent or body.get('model') else None
             if parent:
                 ai_need(model['host'] == parent['model']['host'] and model['id'] == parent['model']['id'] and
                         model['digest'] == parent['model']['digest'], 'Continuation model changed; start a new turn.')
@@ -750,7 +769,7 @@ class BuddyAI:
                        request_id=request_id, request_hash=fingerprint, project_id=project_id,
                        status='queued', model={key: model[key] for key in ('host', 'id', 'digest')} if model else None,
                        routingMode=mode, routingPhase='selected' if model else 'selecting',
-                       routing=ai_copy.deepcopy(parent.get('routing')) if parent else None,
+                       routing=ai_copy.deepcopy(parent.get('routing')) if parent else initial_routing,
                        settings_revision=snapshot['revision'], effective_settings=ai_copy.deepcopy(snapshot['value']),
                        created_at=ai_utc(), updated_at=ai_utc())
             self.records[request_id] = row
@@ -772,9 +791,11 @@ class BuddyAI:
                     self.ai.write(self.root / (request_id + '.json'), row)
                 if model is None:
                     prompt = next((item['content'] for item in reversed(messages) if item['role'] == 'user'), '')
+                    extra_context = dict(request_messages=[dict(role='system', content=AI_SYSTEM)] + messages,
+                                         request_tools=[AI_TOOL], purpose='buddy') if hasattr(self.ai, 'bind_context') else {}
                     model, decision = self.ai.select_for_request({'text', 'tools'}, body, prompt,
                         messages=[item for item in messages if item['role'] in ('user', 'assistant') and not item.get('tool_calls')],
-                        cancel_event=cancel, settings_snapshot=snapshot, deadline=deadline, activity=activity)
+                        cancel_event=cancel, settings_snapshot=snapshot, deadline=deadline, activity=activity, **extra_context)
                     with self.lock:
                         ai_need(not cancel.is_set(), 'Request cancelled.')
                         row.update(model={key: model[key] for key in ('host', 'id', 'digest')}, routing=decision, routingPhase='selected')
@@ -782,6 +803,16 @@ class BuddyAI:
                 elif row['routing'] is None:
                     row['routing'] = dict(version=1, mode='manual', model=ai_copy.deepcopy(row['model']), reason='Exact manual model selection.')
                     self.ai.write(self.root / (request_id + '.json'), row)
+                if hasattr(self.ai, 'bind_context'):
+                    model = self.ai.bind_context(model, [dict(role='system', content=AI_SYSTEM)] + messages,
+                        [AI_TOOL], snapshot, capabilities={'text', 'tools'}, purpose='buddy')
+                    with self.lock:
+                        row['contextProfile'] = ai_copy.deepcopy(model['contextProfile'])
+                        row['routing']['contextProfile'] = ai_copy.deepcopy(model['contextProfile'])
+                        row['effective_settings'].update(contextTokens=model['contextProfile']['contextTokens'],
+                                                         responseTokens=model['contextProfile']['responseTokens'])
+                        row['model'].update({key: model[key] for key in ('runtimeVersion', 'routingPolicySha256') if key in model})
+                        self.ai.write(self.root / (request_id + '.json'), row)
                 metrics = {}
                 answer = self.ai.infer(model, [dict(role='system', content=AI_SYSTEM)] + messages,
                                        tools=[AI_TOOL], cancel_event=cancel, settings_snapshot=snapshot,

@@ -31,6 +31,7 @@ def companion(name):
 
 
 _files = companion('interlinked_configuration')
+_history_paths = companion('interlinked_history_runtime')
 ordinary = _files.ordinary
 read_bytes = _files.read_bytes
 atomic = _files.atomic
@@ -38,6 +39,9 @@ MAX_FILE = 512 * 1024
 MAX_TOTAL = 16 * 1024 * 1024
 MAX_FILES = 2000
 MAX_OUTPUT = 1024 * 1024
+MAX_TOOL_RESULT = 16 * 1024
+DEFAULT_READ_CHARS = 2048
+MAX_READ_CHARS = 8192
 TEXT = {'.py', '.js', '.ts', '.tsx', '.jsx', '.cs', '.ps1', '.psm1', '.sh', '.html', '.css', '.md', '.txt', '.rst', '.toml', '.yaml', '.yml', '.json', '.xml', '.sql', '.ini', '.cfg', '.c', '.cpp', '.h', '.hpp', '.rs', '.go', '.java', '.kt', '.swift', '.vue', '.svelte', '.cmake'}
 EXCLUDE_DIRS = {'.git', '.svn', '.hg', '.env', '.venv', 'venv', 'node_modules', '__pycache__', '.next', 'bin', 'obj', 'dist', 'build', '.handoff', '.codex', '.agents', '.aws', '.ssh', '.azure', '.cache', 'runtime', 'interlinked-gui-state', 'secrets', 'credentials'}
 SECRET_NAME = re.compile(r'(^\.env($|\.)|(^|[._-])(secrets?|credentials?|tokens?|passwords?|private[-_]?key)([._-]|$)|^id_(rsa|ed25519)|^\.npmrc$)', re.I)
@@ -62,6 +66,46 @@ def encoded(value):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def page_result(key, values, offset, total, **metadata):
+    """Return a complete JSON page; offsets count Unicode characters or items."""
+    def page(count):
+        end = offset + count
+        return dict(metadata, **{key: values[:count]}, offset=offset, total=total,
+                    nextOffset=end if end < total else None, truncated=end < total)
+    low, high = 0, len(values)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(encoded(page(middle))) <= MAX_TOOL_RESULT:
+            low = middle
+        else:
+            high = middle - 1
+    need(low or not values, 'A result item exceeds the tool page limit; narrow the request.')
+    result = page(low)
+    need(len(encoded(result)) <= MAX_TOOL_RESULT, 'Tool page metadata exceeds its limit.')
+    return result
+
+
+def text_preview(value, byte_limit=4096):
+    """Bound escaped JSON bytes without cutting a Unicode character or escape."""
+    low, high = 0, len(value)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(encoded(value[:middle])) <= byte_limit:
+            low = middle
+        else:
+            high = middle - 1
+    return value[:low]
+
+
+def tool_message(result):
+    raw = encoded(result)
+    if len(raw) > MAX_TOOL_RESULT:
+        # Never pass a sliced JSON value as if it were a complete observation.
+        raw = encoded(dict(error='Tool result exceeds its limit; narrow the request.',
+                           resultTruncated=True, resultBytes=len(raw), resultSha256=sha(raw)))
+    return raw.decode('utf-8')
 
 
 def operation_fingerprint(action, payload):
@@ -95,7 +139,9 @@ def check_content(content):
 
 def private_history_path(path):
     """Archive/intake ownership excludes private history at any installation path."""
-    path = Path(path).absolute()
+    path = Path(os.path.abspath(path))
+    if _history_paths.private_storage_path(path):
+        return True
     for parent in (path, *path.parents):
         if (parent / 'export_manifest.json').exists():
             return True
@@ -158,9 +204,9 @@ def manifest(files):
 
 
 TOOLS = [dict(type='function', function=dict(name=name, description=description, parameters=dict(type='object', properties=properties, required=required, additionalProperties=False))) for name, description, properties, required in [
-    ('list_files', 'List supported files in this isolated copy.', {}, []),
-    ('read_file', 'Read one supported text file in this isolated copy.', {'path': {'type': 'string'}}, ['path']),
-    ('search_files', 'Search literal text in this isolated copy.', {'query': {'type': 'string'}}, ['query']),
+    ('list_files', 'List a page of supported files; continue at nextOffset.', {'offset': {'type': 'integer', 'minimum': 0}}, []),
+    ('read_file', 'Read a text page; offset/limit count characters. Continue at nextOffset; verify sha256 across pages.', {'path': {'type': 'string'}, 'offset': {'type': 'integer', 'minimum': 0}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': MAX_READ_CHARS}}, ['path']),
+    ('search_files', 'Search literal text; continue at nextOffset. Read files for full matching lines.', {'query': {'type': 'string'}, 'offset': {'type': 'integer', 'minimum': 0}}, ['query']),
     ('write_file', 'Create or replace a text file in this isolated copy.', {'path': {'type': 'string'}, 'content': {'type': 'string'}}, ['path', 'content']),
     ('run_check', 'Run an assigned, previously reviewed check profile.', {'profile': {'type': 'string'}}, ['profile']),
 ]]
@@ -204,8 +250,7 @@ class Workspaces:
         row = rows[0]
         root = ordinary(Path(row['root']))
         need(not private_history_path(root), 'Private history cannot be ordinary project context.')
-        private_history = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'INTERLINKED' / 'History'
-        need(not root.is_relative_to(private_history) and not private_history.is_relative_to(root),
+        need(not _history_paths.private_storage_path(root, ancestors=True),
              'Private history cannot be registered as ordinary project context.')
         need(root.is_dir() and root != self.root and not self.root.is_relative_to(root), 'Choose an ordinary project root outside worker state.')
         if approved:
@@ -698,20 +743,39 @@ class Workspaces:
     def _action(self, row, name, arguments, action_id, deadline):
         need(isinstance(arguments, dict), 'Tool arguments must be an object.')
         expected = {'list_files': set(), 'read_file': {'path'}, 'search_files': {'query'}, 'write_file': {'path', 'content'}, 'run_check': {'profile'}}
-        need(name in expected and set(arguments) == expected[name], 'Unknown tool or unexpected tool arguments.')
+        optional = {'list_files': {'offset'}, 'read_file': {'offset', 'limit'}, 'search_files': {'offset'}}
+        need(name in expected and expected[name] <= set(arguments) <= expected[name] | optional.get(name, set()), 'Unknown tool or unexpected tool arguments.')
+        offset = arguments.get('offset', 0)
+        need(type(offset) is int and offset >= 0, 'Offset must be a nonnegative integer.')
         workspace = ordinary(Path(row['workspace']))
         if name == 'list_files':
             files, _ = scan(workspace)
-            return sorted(files)
+            need(offset <= len(files), 'Offset exceeds the file list.')
+            return page_result('files', sorted(files)[offset:offset + 100], offset, len(files))
         if name == 'search_files':
             query = arguments['query']
             need(isinstance(query, str) and 0 < len(query) <= 200, 'Invalid literal search.')
             files, _ = scan(workspace)
-            return [dict(path=path, line=i + 1, text=line[:500]) for path, item in files.items() for i, line in enumerate(item['content'].splitlines()) if query.casefold() in line.casefold()][:50]
+            matches, total = [], 0
+            for path, item in sorted(files.items()):
+                for i, line in enumerate(item['content'].splitlines()):
+                    if query.casefold() not in line.casefold():
+                        continue
+                    if offset <= total < offset + 50:
+                        matches.append(dict(path=path, line=i + 1, text=line[:500],
+                                            textTruncated=len(line) > 500, lineChars=len(line)))
+                    total += 1
+            need(offset <= total, 'Offset exceeds the search results.')
+            return page_result('matches', matches, offset, total)
         if name in ('read_file', 'write_file'):
             path = ordinary(workspace.joinpath(*relative(arguments['path']).parts), missing=name == 'write_file')
             if name == 'read_file':
-                return text_bytes(path)[1]
+                limit = arguments.get('limit', DEFAULT_READ_CHARS)
+                need(type(limit) is int and 1 <= limit <= MAX_READ_CHARS, 'Read limit must be 1–8192 characters.')
+                data, content = text_bytes(path)
+                need(offset <= len(content), 'Offset exceeds the file content.')
+                return page_result('content', content[offset:offset + limit], offset, len(content),
+                                   path=arguments['path'], sha256=sha(data))
             need('write' in row['permissions'], 'This task does not permit edits.')
             data = check_content(arguments['content'])
             files, _ = scan(workspace)
@@ -739,8 +803,14 @@ class Workspaces:
         env = {key: value for key, value in os.environ.items() if key.upper() in {'SYSTEMROOT', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'TEMP', 'TMP', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE'}}
         env.update(PYTHONDONTWRITEBYTECODE='1', GIT_TERMINAL_PROMPT='0', GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         with open(output, 'xb', buffering=0) as stdout, open(error, 'xb', buffering=0) as stderr:
-            code = process.run_process_tree(profile['argv'], cwd=str(workspace), env=env, stdout=stdout, stderr=stderr, on_poll=poll)
-        result = dict(profile=arguments['profile'], exitCode=code, stdout=read_bytes(output, MAX_OUTPUT).decode('utf-8', 'replace')[:16000], stderr=read_bytes(error, MAX_OUTPUT).decode('utf-8', 'replace')[:16000], observedAt=utc())
+            code = process.run_process_tree(profile['argv'], cwd=str(workspace), env=env, stdout=stdout, stderr=stderr, on_poll=poll, console_mode='detached')
+        result = dict(profile=arguments['profile'], exitCode=code, observedAt=utc())
+        for name, path in (('stdout', output), ('stderr', error)):
+            data = read_bytes(path, MAX_OUTPUT)
+            content = data.decode('utf-8', 'replace')
+            preview = text_preview(content)
+            result.update({name: preview, name + 'Truncated': len(preview) < len(content),
+                           name + 'Bytes': len(data), name + 'Sha256': sha(data)})
         row['checks'].append(result)
         return result
 
@@ -782,7 +852,7 @@ class Workspaces:
                 with self.lock:
                     row['revision'] = row.get('revision',0)+1
                     self._save()
-                messages.append(dict(role='tool', tool_name=function.get('name'), content=encoded(result).decode('utf-8')[:40000]))
+                messages.append(dict(role='tool', tool_name=function.get('name'), content=tool_message(result)))
         raise ValueError('Worker step budget expired; partial changes are retained.')
 
     def _result(self, row):

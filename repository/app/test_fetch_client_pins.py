@@ -58,6 +58,21 @@ class FetchPins(unittest.TestCase):
             for pin in (base.SEAL_SHA, launcher.BASE_SHA, gui.MAGIX_SHA):
                 self.assertIn(pin, script)
 
+    def test_gui_accepts_only_launchers_from_the_matched_client_generation(self):
+        gui = load('fetch_gui_generations', 'app/interlinked_gui.py')
+        legacy_seal, legacy_launcher, legacy_base = gui.LEGACY_CLIENT_PINS
+        current = (gui.MAGIX_SHA, gui.PREVIOUS_FETCH_LAUNCHER_SHA)
+        legacy = (legacy_launcher, gui.LEGACY_CONTEXT_LAUNCHER_SHA)
+        for seal, accepted, refused, base in ((gui.CLIENT_SEAL_SHA, current, legacy, gui.BASE_SHA),
+                                              (legacy_seal, legacy, current, legacy_base)):
+            for launcher in accepted:
+                self.assertEqual(gui.reviewed_base_sha(seal, launcher), base)
+            for launcher in (*refused, '0' * 64):
+                with self.assertRaisesRegex(ValueError, 'Reviewed dependency differs'):
+                    gui.reviewed_base_sha(seal, launcher)
+        with self.assertRaisesRegex(ValueError, 'Reviewed client seal differs'):
+            gui.reviewed_base_sha('0' * 64, current[0])
+
     def test_current_and_preserved_engines_load_and_mixed_pairs_fail(self):
         base = load('fetch_compat_base', 'work/magix-workspace-launcher/magix_workspace.py')
         verifier = load('fetch_compat_new_pc', 'work/new-pc-workflow/verify_new_pc_workflow.py')

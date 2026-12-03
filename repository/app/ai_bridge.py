@@ -45,7 +45,7 @@ TOOLS = [
               executionHost=dict(type='string', enum=['auto','local','msi']), **CONTEXT, **ROUTING), ['requestId','projectId','prompt']),
     tool('refresh_models', 'Explicitly refresh model/resource observations using the existing coordinator. Returns a durable job ID; does not start calibration or download models.', dict(requestId=ID), ['requestId']),
     tool('calibrate_model', 'Run bounded capability trials as part of the assigned task. Image/audio trials require a locally approved fixture ID. Returns a cancellable job ID; results prove only the recorded trials.',
-         dict(requestId=ID, host=HOST, model=MODEL, capability=dict(type='string', enum=['text','coding','tools','vision','audio_speech','audio_general']), fixtureId=ID), ['requestId','host','model','capability']),
+         dict(requestId=ID, host=HOST, model=MODEL, capability=dict(type='string', enum=['text','coding','tools','vision','audio_speech','audio_general']), fixtureId=ID, profileId=dict(type='string',minLength=1,maxLength=80)), ['requestId','host','model','capability']),
     tool('load_model', 'Request loading an already installed local model within resource limits. Does not install or upgrade models. Returns a durable job ID.', dict(requestId=ID,host=HOST,model=MODEL), ['requestId','host','model']),
     tool('request_unload', 'Request unloading an INTERLINKED-owned model. Actual unloading requires single-use confirmation in the local UI that other clients are idle. Never invent that confirmation.', dict(requestId=ID,host=HOST,model=MODEL), ['requestId','host','model']),
     tool('update_ai_settings', 'Change persistent AI settings only when the human explicitly requests it. Supply the observed settings revision; retries must reuse the original request ID.',

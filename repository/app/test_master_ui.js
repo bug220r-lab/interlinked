@@ -72,7 +72,7 @@ snapshot.settingsRevision='revision-fixture-1';snapshot.settingsValid=true;snaps
  check(elements['master-mode'].value==='dashboard'&&elements['master-background'].checked,'Settings hydrate from the backend once');
  check(elements['master-layout'].value==='command_deck'&&elements['master-screen-title'].textContent==='The command deck','Existing preferences without a layout preserve Command Deck');
  const layoutSelect=html.match(/<select id="master-layout">([\s\S]*?)<\/select>/)[1];
- check([...layoutSelect.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]).join(',')==='command_deck,violet_web','The cooler offers both layouts independently of the Violet source');
+ check([...layoutSelect.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]).join(',')==='command_deck,violet_web,violet_focus','The cooler offers its three native layouts independently of the Violet source');
  snapshot.settings.layout='violet_web';await context.masterPoll();
  check(elements['master-layout'].value==='violet_web'&&elements['master-mode'].value==='dashboard'&&elements['master-screen-title'].textContent==='Violet Web','Web layout changes the preview title without changing the image source');
  check(elements['master-fps-setting'].value==='10','Existing saved 10 FPS target is preserved when settings hydrate');
@@ -84,7 +84,7 @@ snapshot.settingsRevision='revision-fixture-1';snapshot.settingsValid=true;snaps
  check(elements['master-fps'].textContent==='DELIVERY FPS —'&&html.includes('title="Pictures consumed by the USB helper; panel refresh is not measured."')&&html.includes('>DELIVERY FPS —</span>'),'A renderer rate cannot substitute for measured helper delivery, whose physical-refresh limitation is explained');
  snapshot.display.deliveredFps=3.75;await context.masterPoll();check(elements['master-fps'].textContent==='DELIVERY FPS 3.8','Delivery FPS reports acknowledged helper consumption');
  snapshot.display.renderFps=29.8;snapshot.display.deliveredFps=null;await context.masterPoll();
- check(elements['master-preview-fps'].textContent==='PREVIEW FPS 29.8'&&elements['master-fps'].textContent==='DELIVERY FPS —','A live renderer with no USB delivery exposes two independent rates');
+ check(elements['master-render-fps'].textContent==='RENDER FPS 29.8'&&elements['master-fps'].textContent==='DELIVERY FPS —'&&html.includes('>PREVIEW FPS —</span>'),'Native render, desktop preview and USB delivery have independent rates');
  await context.masterEnableSensors();check(requests.filter(r=>r.route==='/api/master/display'&&r.body?.action==='enable_sensors').length===1,'Enable temperatures requests only the guarded helper action after explicit invocation');
  check(html.includes('Windows permission is required for the temperature helper only.')&&source.includes("$('master-enable-sensors').addEventListener('click'"),'Temperature permission is explained and wired to its own button');
  snapshot.sensorPermission={status:'cancelled',message:'Windows permission was cancelled.'};await context.masterPoll();check(elements['master-sensor-permission'].textContent==='Windows permission was cancelled.'&&!elements['master-sensor-permission'].hidden,'Sensor permission feedback is visible without replacing measured sensor availability');
@@ -118,5 +118,77 @@ snapshot.settingsRevision='revision-fixture-1';snapshot.settingsValid=true;snaps
  check(html.includes('DOT-REPORTED')&&ui.includes('BUILD / TEST')&&ui.includes('Build/test baseline:'),'Dot-reported activity and build/test evidence have separate presentation');
  check(html.includes('id="master-capture-pad"')&&html.includes('controls and activity bubble'),'Calibration explains the real mini and exclusion of controls');
  check(requests.every(r=>!['/api/action','/api/session','/api/mw5/apply'].includes(r.route)),'MASTER settings never invoke project mutation routes');
+ let elapsed=0,deadline,paints=0,disposed=0;
+ Object.assign(context,{
+  AbortController,performance:{now:()=>elapsed},
+  setTimeout(fn,delay){assert.equal(delay,2000);deadline=fn;return fn;},
+  clearTimeout(timer){if(deadline===timer)deadline=null;},
+  createImageBitmap:async()=>({width:480,height:480,close(){disposed++;}})
+ });
+ context.$('master-preview').getContext=()=>({drawImage(){paints++;}});
+ const frame=tag=>({status:200,ok:true,headers:{get:key=>({'Content-Type':'image/jpeg',ETag:tag,'X-INTERLINKED-Frame-Observed-At':utc})[key]},blob:async()=>({size:2000})});
+ vm.runInContext('masterVisible=true',context);
+ context.fetch=async()=>frame('"1"');
+ await context.masterFetchFrame();
+ context.fetch=async(_url,options)=>{
+  assert.equal(options.headers['If-None-Match'],'"1"');
+  return {status:304,ok:false};
+ };
+ await context.masterFetchFrame();
+ check(paints===1&&disposed===1&&context.masterPreviewRate(1000)==='1.0','Repeated responses cannot renew a paint or inflate preview FPS');
+ let releaseFetch,signal;
+ context.fetch=(_url,options)=>{signal=options.signal;return new Promise(resolve=>{releaseFetch=resolve;});};
+ const stalled=context.masterFetchFrame();
+ deadline();
+ check(signal.aborted,'A stalled frame request is aborted at the deadline');
+ elapsed=1200;context.fetch=async()=>frame('"3"');
+ await context.masterFetchFrame();
+ releaseFetch(frame('"2"'));await stalled;
+ check(paints===2&&disposed===2&&vm.runInContext('masterPaintTag',context)==='"3"','The next tick paints the newest frame and ignores a late timed-out response');
+ check(context.masterPreviewRate(3500)==='0.0','A paused frame source falls to zero preview paints per second');
+ let completeDecode;
+ const decoding=new Promise(ready=>{context.createImageBitmap=()=>new Promise(done=>{completeDecode=done;ready();});});
+ let duringDecode=0;
+ context.fetch=async()=>{duringDecode++;return frame('"4"');};
+ const pendingBitmap=context.masterFetchFrame();await decoding;
+ check(deadline===null,'A completed HTTP body releases its deadline before an uncancellable decode');
+ context.masterSetView(false);
+ vm.runInContext('masterVisible=true',context);
+ await context.masterFetchFrame();
+ check(duringDecode===1,'Reopening the view during a delayed decode cannot queue a second bitmap');
+ completeDecode({width:480,height:480,close(){disposed++;}});await pendingBitmap;
+ check(paints===2&&disposed===3&&context.masterPreviewRate(4000)==='—','Leaving the view fences and disposes a late bitmap and resets the preview meter');
+ const animationCallbacks=new Map(),frameRequests=[];
+ let nextHandle=0;
+ context.requestAnimationFrame=callback=>{animationCallbacks.set(++nextHandle,callback);return nextHandle;};
+ context.cancelAnimationFrame=handle=>animationCallbacks.delete(handle);
+ context.masterFetchFrame=async()=>{frameRequests.push(elapsed);};
+ function screenTick(at){
+  elapsed=at;
+  const callbacks=Array.from(animationCallbacks.values());
+  animationCallbacks.clear();
+  for(const callback of callbacks)callback(at);
+ }
+ for(const rate of [5,10,15,30,undefined]){
+  elapsed=0;frameRequests.length=0;snapshot.settings.fps=rate;
+  context.masterStartPreview();context.masterStartPreview();
+  assert.equal(animationCallbacks.size,1);
+  for(let i=1;i<=60;i++)screenTick(i*1000/60);
+  const target=rate??30;
+  check(frameRequests.length===target+1&&frameRequests.every((at,i)=>Math.abs(at-i*1000/target)<1),
+   'Visible preview follows '+(rate===undefined?'the default': 'the saved')+' '+target+' FPS on a 60 Hz display');
+  screenTick(5000);screenTick(5001);
+  assert.deepEqual(frameRequests.slice(-2),[1000,5000]);
+  context.masterPausePreview();
+  assert.equal(animationCallbacks.size,0);
+ }
+ elapsed=0;frameRequests.length=0;
+ vm.runInContext("masterFrameError='Renderer not available yet.'",context);
+ context.masterStartPreview();
+ for(let i=1;i<=60;i++)screenTick(i*1000/60);
+ check(frameRequests.length===11,'An unavailable renderer keeps retrying at most ten times per second');
+ context.masterPausePreview();
+ context.document.hidden=true;context.masterStartPreview();
+ check(animationCallbacks.size===0,'A hidden preview has no animation callback or pending frame poll');
  console.log(JSON.stringify({status:'PASS',count:checks.length,checks,scope:'Synthetic DOM, status models and mocked local APIs only'},null,2));
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -21,6 +21,114 @@ namespace InterlinkedMaster
         private static Dictionary<string,object> Reading(double value,DateTime when){return new Dictionary<string,object>{{"value",value},{"status","live"},{"observedAt",when.ToString("o")}};}
         private static Dictionary<string,object> Sample(){return new Dictionary<string,object>{{"cpu",Reading(68,DateTime.UtcNow.AddSeconds(-1))},{"gpu",Reading(72,DateTime.UtcNow.AddSeconds(-10))},{"status","partial"},{"observedAt",DateTime.UtcNow.ToString("o")}};}
 
+        private static void BoundedSensorReadChecks()
+        {
+            var map=new byte[1048576];var first=new byte[map.Length];var second=new byte[map.Length];
+            int copied=0;
+            Worker.SensorRead read=delegate(long position,byte[] target,int offset,int count){
+                Array.Copy(map,position,target,offset,count);copied+=count;return count;
+            };
+            Action keep=delegate{};Func<bool> active=delegate{return false;};
+            for(int i=0;i<10000;i++)map[i]=65;
+            Check(Worker.StableSensorLength(read,first,second,keep,active)==10000,"Stable sensor snapshot preserves 10,000 bytes before its terminator");
+            Check(copied==12288+10001,"A 10,000-byte sensor payload copies 22,289 bytes instead of two 1 MiB views");
+            Check(Worker.StableSensorLength(read,first,second,delegate{map[9999]=66;},active)<0,"In-place value mutation is rejected");
+            Check(Worker.StableSensorLength(read,first,second,delegate{map[9999]=0;},active)<0,"A shorter second snapshot is rejected");
+            Check(Worker.StableSensorLength(read,first,second,delegate{map[9999]=65;},active)<0,"A longer second snapshot is rejected, including at the prior terminator");
+            copied=0;Check(Worker.StableSensorLength(read,first,second,keep,delegate{return true;})<0&&copied==0,"Cancelled sampling does not touch the sensor map");
+            bool cancelled=false;copied=0;
+            Check(Worker.StableSensorLength(read,first,second,delegate{cancelled=true;},delegate{return cancelled;})<0&&copied==12288,"Shutdown between reads suppresses the second copy");
+            for(int i=0;i<map.Length;i++)map[i]=65;
+            copied=0;bool rejected=false;try{Worker.StableSensorLength(read,first,second,keep,active);}catch(InvalidDataException){rejected=true;}
+            Check(rejected&&copied==map.Length,"An unterminated sensor snapshot stops at the original 1 MiB limit");
+            map[map.Length-1]=0;Check(Worker.StableSensorLength(read,first,second,keep,active)==map.Length-1,"A maximum bounded sensor payload remains supported");
+            bool shortRead=false;try{Worker.StableSensorLength(delegate(long p,byte[] b,int o,int n){return n-1;},first,second,keep,active);}catch(EndOfStreamException){shortRead=true;}
+            Check(shortRead,"A short map read cannot reuse old buffer data");
+            var initial=Sample();int samples=0,cleanupCount=0;
+            var sampler=new SensorSampler(delegate(Func<bool> stop){
+                if(Interlocked.Increment(ref samples)==1)return initial;
+                int length=Worker.StableSensorLength(read,first,second,delegate{map[3]=(byte)(map[3]==65?66:65);},stop);
+                return length<0?null:Sample();
+            },5,delegate{Interlocked.Increment(ref cleanupCount);});
+            try{
+                map[128]=0;sampler.Start();Check(Until(delegate{return Volatile.Read(ref samples)>=3;}),"Sampler survives consecutive torn snapshots");
+                Check(object.ReferenceEquals(initial,sampler.Latest()),"Torn snapshots keep the last verified value with its original field timestamps");
+            }finally{sampler.Stop(1000);}
+            Check(cleanupCount==1,"Sampler thread releases its pin lease once on exit");
+        }
+
+        private static void SensorPinChecks(string directory)
+        {
+            var files=new Dictionary<string,string>();
+            foreach(string name in new[]{"HWINFO.exe","HWiNFO64.dll"}){
+                files[name]=Path.Combine(directory,name+".fixture");File.WriteAllText(files[name],name);
+            }
+            int opens=0,lookups=0;
+            string exePin=new string('a',64),dllPin=new string('b',64),identity="process/1";
+            Func<string> publisher=delegate{lookups++;return identity;};
+            var pins=new Dictionary<string,object>{{"HWINFO.exe",exePin},{"HWiNFO64.dll",dllPin}};
+            var config=new Dictionary<string,object>{{"helperPins",pins},{"requireHelperPins",true}};
+            using(var lease=new Worker.SensorPinLease(delegate(string name,string pin){
+                opens++;if(pin!=(name=="HWINFO.exe"?exePin:dllPin))throw new InvalidDataException("Fixture pin mismatch");
+                return File.Open(files[name],FileMode.Open,FileAccess.Read,FileShare.Read);
+            })){
+                var empty=new Dictionary<string,object>();
+                Check(!lease.TryAcquire(empty,publisher),"Startup without settings cannot acquire the sensor map read lease");
+                empty["requireHelperPins"]=false;empty["helperPins"]=new Dictionary<string,object>();
+                Check(!lease.TryAcquire(empty,publisher),"An unpinned demo or standalone worker cannot acquire a sensor map read lease");
+                empty["requireHelperPins"]=true;empty["helperPins"]=new Dictionary<string,object>{{"HWINFO.exe",exePin},{"HWiNFO64.dll","invalid"}};
+                Check(!lease.TryAcquire(empty,publisher)&&opens==0&&lookups==0,"Missing or malformed pins skip even publisher discovery and file opening");
+                Check(lease.TryAcquire(config,publisher)&&lease.TryAcquire(config,publisher),"Valid pins permit the sensor sampler to read");
+                Check(opens==2,"Both files are verified once across stable polls for the same publisher and configuration");
+                foreach(var entry in files){
+                    bool locked=false;try{using(var edit=File.Open(entry.Value,FileMode.Open,FileAccess.Write,FileShare.ReadWrite)){}}catch(IOException){locked=true;}
+                    Check(locked,"A retained verified handle denies writes to "+entry.Key);
+                }
+                identity="process/2";lease.TryAcquire(config,publisher);Check(opens==4,"Publisher replacement revalidates both files");
+                identity=string.Empty;lease.TryAcquire(config,publisher);lease.TryAcquire(config,publisher);Check(opens==8,"A present publisher denying creation-time access forces per-read verification");
+                pins["HWiNFO64.dll"]=new string('c',64);identity="process/2";bool rejected=false;try{lease.TryAcquire(config,publisher);}catch(InvalidDataException){rejected=true;}
+                Check(rejected&&opens==10,"Changed settings revoke the old lease and a differing second pin is rejected");
+                foreach(string path in files.Values)using(var edit=File.Open(path,FileMode.Open,FileAccess.Write,FileShare.None)){}
+                Check(true,"A failed revalidation releases both old and partially opened sensor handles");
+                pins["HWiNFO64.dll"]=dllPin;lease.TryAcquire(config,publisher);
+                identity=null;Check(!lease.TryAcquire(config,publisher),"A missing publisher revokes the current sensor lease");
+                foreach(string path in files.Values)using(var edit=File.Open(path,FileMode.Open,FileAccess.Write,FileShare.None)){}
+                Check(true,"Publisher exit releases both retained sensor files before the next poll");
+                identity="process/2";lease.TryAcquire(config,publisher);
+                Check(opens==14,"Reopening after publisher absence requires fresh verification");
+                empty.Remove("helperPins");Check(!lease.TryAcquire(empty,publisher),"Removing both pins revokes the existing read lease");
+                foreach(string path in files.Values)using(var edit=File.Open(path,FileMode.Open,FileAccess.Write,FileShare.None)){}
+                lease.TryAcquire(config,publisher);
+            }
+            foreach(string path in files.Values)using(var edit=File.Open(path,FileMode.Open,FileAccess.Write,FileShare.None)){}
+            Check(true,"Ending the publisher lease releases both verified handles");
+        }
+
+        private static bool RegionChanged(Bitmap first,Bitmap second,Rectangle region)
+        {
+            for(int y=region.Top;y<region.Bottom;y++)for(int x=region.Left;x<region.Right;x++)if(first.GetPixel(x,y)!=second.GetPixel(x,y))return true;
+            return false;
+        }
+        private static void IndependentTemperatureChecks()
+        {
+            var sampleField=typeof(Worker).GetField("frameSensors",BindingFlags.Instance|BindingFlags.NonPublic);
+            var state=new Dictionary<string,object>{{"utc",DateTime.UtcNow.AddMinutes(-1).ToString("o")},{"temperatures",Sample()}};
+            foreach(string layout in new[]{"command_deck","violet_focus","violet_web"})using(var worker=new Worker()){
+                var config=new Dictionary<string,object>{{"layout",layout}};
+                var local=layout=="violet_focus"?new Rectangle(22,430,213,17):layout=="violet_web"?new Rectangle(24,389,200,43):new Rectangle(19,411,212,47);
+                using(var missing=worker.DrawFrame(state,config,1)){
+                    sampleField.SetValue(worker,Sample());
+                    using(var live=worker.DrawFrame(state,config,1)){
+                        Check(RegionChanged(missing,live,local),layout+" renders independently fresh local temperature despite a stale project snapshot");
+                        var other=layout=="violet_focus"?new Rectangle(251,430,214,17):layout=="violet_web"?new Rectangle(254,389,197,43):new Rectangle(249,411,212,47);
+                        Check(!RegionChanged(missing,live,other),layout+" never fills an expired GPU or an MSI card with a local reading");
+                    }
+                    sampleField.SetValue(worker,new Dictionary<string,object>{{"cpu",Reading(68,DateTime.UtcNow.AddSeconds(-8))}});
+                    using(var expired=worker.DrawFrame(state,config,1))Check(!RegionChanged(missing,expired,local),layout+" suppresses expired native values and snapshot-sourced fallback");
+                }
+            }
+        }
+
         private static void SensorChecks()
         {
             int reads=0;
@@ -116,7 +224,7 @@ namespace InterlinkedMaster
         {
             if(args.Length!=1)return 2;string output=Path.GetFullPath(args[0]);if(Directory.Exists(output))throw new IOException("Use absent fixture output");Directory.CreateDirectory(output);
             bool ok=false;string error=null;Dictionary<string,object> timing=null;
-            try{SensorChecks();timing=MatteChecks();ok=true;}catch(Exception ex){error=ex.ToString();}
+            try{SensorChecks();BoundedSensorReadChecks();SensorPinChecks(output);IndependentTemperatureChecks();timing=MatteChecks();ok=true;}catch(Exception ex){error=ex.ToString();}
             var report=new Dictionary<string,object>{{"format","interlinked-master-optimization-checks-v1"},{"ok",ok},{"checks",checks},{"checkCount",checks.Count},{"error",error},{"timing",timing},{"hardwareTested",false},{"workerRunInvoked",false},{"realArtworkUsed",false},{"sensorOrCaptureMethodsInvoked",false}};
             string encoded=new JavaScriptSerializer().Serialize(report);File.WriteAllText(Path.Combine(output,"report.json"),encoded,new UTF8Encoding(false));Console.WriteLine(encoded);return ok?0:1;
         }

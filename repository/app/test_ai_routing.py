@@ -57,6 +57,44 @@ class RoutingTests(unittest.TestCase):
             self.assertFalse(decision['limitedEvidence'])
             self.assertFalse(decision['fallback'])
         self.assertEqual(len(self.service.nodes['local'].calls), 3)
+    def test_balanced_three_point_band_has_no_implicit_fast_quality_floor(self):
+        for profile,quality in zip(self.evidence['profiles'],(91,88,87)):profile['quality']=quality
+        self.save()
+        for mode,expected in [('balanced','balanced'),('fast','quality'),('best_quality','quality')]:
+            with self.subTest(mode=mode):
+                model,decision=self.select(routingMode=mode)
+                self.assertEqual(model['id'],expected)
+                self.assertFalse(decision['limitedEvidence'])
+    def test_all_measured_below_90_allow_balanced_and_best_but_not_fast(self):
+        for profile,quality in zip(self.evidence['profiles'],(89,88,87)):profile['quality']=quality
+        self.save()
+        provider=lambda:[model for model in self.service.models() if model['id']!='classifier']
+        for mode,expected in [('balanced','fast'),('best_quality','quality')]:
+            model,decision=self.service.select_for_request({'text'},{'routingMode':mode},'Explain the supplied source.',candidate_provider=provider)
+            self.assertEqual(model['id'],expected)
+            self.assertFalse(decision['limitedEvidence'])
+        with self.assertRaisesRegex(ValueError,'quality or critical'):
+            self.service.select_for_request({'text'},{'routingMode':'fast'},'Explain the supplied source.',candidate_provider=provider)
+        # Unknown task evidence may use the existing labelled capability
+        # fallback, but a known under-90 profile cannot return through it.
+        model,decision=self.select(routingMode='fast')
+        self.assertEqual(model['id'],'classifier')
+        self.assertTrue(decision['limitedEvidence'])
+    def test_fast_accepts_exact_90_and_all_modes_reject_critical_failures(self):
+        self.evidence['profiles'][2]['quality']=90;self.save()
+        self.assertEqual(self.select(routingMode='fast')[0]['id'],'fast')
+        for profile in self.evidence['profiles']:profile['criticalPassed']=False
+        self.save()
+        provider=lambda:[model for model in self.service.models() if model['id']!='classifier']
+        for mode in ('balanced','fast','best_quality'):
+            with self.subTest(mode=mode),self.assertRaisesRegex(ValueError,'quality or critical'):
+                self.service.select_for_request({'text'},{'routingMode':mode},'Explain the supplied source.',candidate_provider=provider)
+    def test_classifier_retains_90_floor_independently_of_answer_modes(self):
+        self.evidence['classifiers'][0]['quality']=89;self.save()
+        for mode in ('balanced','fast','best_quality'):
+            _,decision=self.select(routingMode=mode)
+            self.assertTrue(decision['fallback'])
+        self.assertFalse(self.service.nodes['local'].calls)
     def test_manual_bypasses_classifier_and_exact_digest(self):
         model, decision=self.select(host='local', model='fast', digest='c'*64)
         self.assertEqual(model['id'],'fast'); self.assertEqual(decision['mode'],'manual')
@@ -79,7 +117,7 @@ class RoutingTests(unittest.TestCase):
         self.service.hosts['local']['inventory'].pop('inferencePolicySha256')
         with self.assertRaisesRegex(ValueError, 'capability tests'): self.select()
         self.assertFalse(self.service.nodes['local'].calls)
-    def test_critical_failure_and_under_floor_never_win(self):
+    def test_critical_failure_excluded_and_best_quality_still_ranks_scores(self):
         self.evidence['profiles'][0]['criticalPassed']=False
         self.evidence['profiles'][1]['quality']=89
         self.save()
@@ -98,10 +136,10 @@ class RoutingTests(unittest.TestCase):
         self.save()
         self.assertEqual(self.select(routingMode='best_quality')[0]['id'],'balanced')
 
-    def test_mandatory_worker_quality_survives_classifier_task(self):
+    def test_mandatory_worker_critical_checks_survive_classifier_task(self):
         for profile in self.evidence['profiles']:
             profile['task']='coding'; profile['criticalPassed']=False
-        self.evidence['profiles'].append(self.profile('d',task='coding',quality=89))
+        self.evidence['profiles'].append(self.profile('d',task='coding',quality=89,criticalPassed=False))
         self.save()
         with self.assertRaisesRegex(ValueError,'quality or critical'):
             self.service.select_for_request({'text','coding','tools'}, {}, 'Update a fixture.')

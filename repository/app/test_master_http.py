@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import uuid
+from unittest.mock import patch
 
 
 def main():
@@ -73,6 +74,17 @@ def main():
         status,headers,picture=request('GET','/api/master/frame')
         check(status==200 and headers['Content-Type']=='image/jpeg' and picture[:2]==b'\xff\xd8','Preview endpoint returns actual encoded native JPEG')
         check(headers['Cache-Control']=='no-store','Private preview is not cached')
+        fixed=server.master.preview_frame()
+        with patch.object(server.master,'preview_frame',return_value=fixed):
+            status,headers,picture=request('GET','/api/master/frame')
+            check(status==200 and picture==fixed[0] and headers['ETag']==f'"{fixed[1]}"'
+                  and headers['X-INTERLINKED-Frame-Observed-At']==fixed[2],
+                  'Frame bytes, sequence and observation time are from the same publication')
+            same=request('GET','/api/master/frame',headers={'If-None-Match':headers['ETag']})
+            check(same[0]==304 and same[2]==b'' and same[1]['Cache-Control']=='no-store',
+                  'A repeated frame has no JPEG body and does not enter the browser cache')
+        until(lambda:request('GET','/api/master/frame',headers={'If-None-Match':headers['ETag']})[0]==200,
+              'A newly produced frame is delivered after a conditional preview request')
         snapshot=json.loads(request('GET','/api/master/state')[2])
         check(snapshot['demo'] and len(snapshot['projects'])==3,'Demo snapshot contains three truthful default project stations')
         check(not snapshot['violet']['connected'],'No fixture or source inspection claims actual Dot connection')
@@ -88,7 +100,9 @@ def main():
         counter_project=next(row for row in counter_snapshot['projects'] if row['id']=='interlinked')
         check(counter_project['subagents']['workingCount']==1 and counter_snapshot['subagents']['workingCount']==1 and counter_snapshot['subagents']['status']=='partial',
               'Authenticated HTTP exposes observed project counts and a partial total for unobserved projects')
-        check(counter_module.bridge_snapshot(server.master.feed)['subagents']==counter_snapshot['subagents'],'Reduced MCP snapshot carries the same total without extra controls')
+        check(until(lambda:counter_module.bridge_snapshot(server.master.feed)['subagents']==counter_snapshot['subagents'],
+                    'Reduced MCP snapshot did not catch up to the current subagent count'),
+              'Reduced MCP snapshot carries the same total without extra controls')
         snapshot=counter_snapshot
         for path,body in (('/api/master/settings',{'fps':5}),('/api/master/display',{'connect':False})):
             check(request('POST',path,body,token=False)[0]==409,path+' requires capability token')
@@ -98,8 +112,23 @@ def main():
         check(request('POST','/api/master/settings',{'fps':5})[0]==409,'MASTER writes require an expected settings revision')
         check(settings({'fps':5})[0]==200,'Valid MASTER preference changes are accepted')
         check(json.loads(request('GET','/api/master/settings')[2])['fps']==5,'MASTER settings roundtrip uses authenticated endpoint')
-        check(settings({'fps':30})[0]==200,'Normal 30 FPS target is accepted through the revision-guarded API')
-        check(json.loads(request('GET','/api/master/settings')[2])['fps']==30,'30 FPS target survives authenticated settings roundtrip')
+        until(lambda:server.master.state()['display'].get('targetFps')==5,'Worker did not apply the initial 5 FPS target')
+        check(settings({'fps':30,'layout':'violet_web'})[0]==200,'Violet Web accepts the 30 FPS target through the revision-guarded API')
+        saved=json.loads(request('GET','/api/master/settings')[2])
+        check((saved['layout'],saved['fps'])==('violet_web',30),'Violet Web and 30 FPS survive the settings roundtrip')
+        initial_sequence=server.master.preview_frame()[1]
+        def running_violet_web():
+            display=json.loads(request('GET','/api/master/state')[2])['display']
+            if (display.get('targetFps')==30 and (display.get('renderFps') or 0)>0
+                    and server.master.preview_frame()[1]>initial_sequence):
+                return display
+        first_report=until(running_violet_web,'The worker did not advance the preview at the selected target')
+        def next_render_sample():
+            display=running_violet_web()
+            if display and display['frameSequence']>first_report['frameSequence']:
+                return display['renderFps']
+        preview_render_fps=until(next_render_sample,'No second native render interval at the 30 FPS target')
+        check(preview_render_fps>0,'The preview worker reports a 30 FPS target and publishes new frames')
         check(settings({'fps':5})[0]==200,'A saved 5 FPS fallback remains selectable after 30 FPS')
         conflict=request('POST','/api/master/settings',{'fps':10,'expectedRevision':revision})
         conflict_value=json.loads(conflict[2])
@@ -181,7 +210,8 @@ def main():
         recovered=json.loads(request('POST','/api/configuration/restore',{'scope':'master','previewId':recovery_preview['previewId']})[2])
         check(recovered['restartRequired'] and not recovered['state']['lifecyclePreferencesKnown'],'Unavailable MASTER recovery requires restart and preserves unknown startup preferences')
         check(request('GET','/api/master/frame')[0]==503,'Recovery does not start a renderer or connect hardware')
-        report=dict(format='interlinked-master-http-tests-v1',ok=True,checks=checks,count=len(checks),hardwareConnected=False,productionModified=False)
+        report=dict(format='interlinked-master-http-tests-v1',ok=True,checks=checks,count=len(checks),
+                    violetWebTargetFps=30,previewWorkerRenderFpsSample=preview_render_fps,hardwareConnected=False,productionModified=False)
         (root/'receipt.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
         print(json.dumps({'ok':True,'checks':len(checks),'receipt':str(root/'receipt.json')}))
     finally:

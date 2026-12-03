@@ -54,14 +54,15 @@ namespace InterlinkedMaster
         private readonly object gate=new object();
         private readonly Func<Func<bool>,Dictionary<string,object>> sample;
         private readonly int interval;
+        private readonly Action cleanup;
         private Thread thread;
         private bool stopping,started;
         private Dictionary<string,object> latest;
-        internal SensorSampler(Func<Func<bool>,Dictionary<string,object>> sample,int interval=1000)
+        internal SensorSampler(Func<Func<bool>,Dictionary<string,object>> sample,int interval=1000,Action cleanup=null)
         {
             if(sample==null)throw new ArgumentNullException("sample");
             if(interval<1)throw new ArgumentOutOfRangeException("interval");
-            this.sample=sample;this.interval=interval;
+            this.sample=sample;this.interval=interval;this.cleanup=cleanup;
         }
         internal bool Stopping(){lock(gate)return stopping;}
         internal void Start()
@@ -78,26 +79,60 @@ namespace InterlinkedMaster
         }
         private void Loop()
         {
-            while(!Stopping()){
-                Dictionary<string,object> next=null;
-                try{next=sample(Stopping);}catch{ /* Existing readings retain their expiry if a producer fails. */ }
-                lock(gate){
-                    if(stopping)return;
-                    if(next!=null)latest=next;
-                    Monitor.Wait(gate,interval);
+            try{
+                while(!Stopping()){
+                    Dictionary<string,object> next=null;
+                    try{next=sample(Stopping);}catch{ /* Existing readings retain their expiry if a producer fails. */ }
+                    lock(gate){
+                        if(stopping)return;
+                        if(next!=null)latest=next;
+                        Monitor.Wait(gate,interval);
+                    }
                 }
-            }
+            }finally{if(cleanup!=null)cleanup();}
         }
     }
 
     internal sealed class Worker : IDisposable
     {
+        // Only the sampler thread owns these handles. FileShare.Read on both
+        // verified files prevents writes/replacement until the lease is closed.
+        internal sealed class SensorPinLease : IDisposable
+        {
+            private readonly Func<string,string,FileStream> openPinned;
+            private FileStream executable,library;
+            private string publisher,exePin,dllPin;
+            internal SensorPinLease(Func<string,string,FileStream> openPinned){this.openPinned=openPinned;}
+            internal bool TryAcquire(Dictionary<string,object> config,Func<string> findPublisher)
+            {
+                var pins=Values.Obj(Values.Get(config,"helperPins"));
+                string exe=Values.Text(pins,"HWINFO.exe"),dll=Values.Text(pins,"HWiNFO64.dll");
+                // Startup, demo and standalone preview are offline until both pins arrive.
+                if(!Hex(exe,64)||!Hex(dll,64)){Dispose();return false;}
+                try{
+                    string identity=findPublisher();
+                    if(identity==null){Dispose();return false;}
+                    if(executable!=null&&identity.Length>0&&publisher==identity&&exePin==exe&&dllPin==dll)return true;
+                    Dispose();
+                    executable=openPinned("HWINFO.exe",exe);
+                    library=openPinned("HWiNFO64.dll",dll);
+                    publisher=identity;exePin=exe;dllPin=dll;
+                    return true;
+                }catch{Dispose();throw;}
+            }
+            public void Dispose()
+            {
+                if(library!=null){library.Dispose();library=null;}
+                if(executable!=null){executable.Dispose();executable=null;}
+                publisher=exePin=dllPin=null;
+            }
+        }
         private const int Slot=691200, MaxJpeg=691136;
         private readonly object gate=new object(), logGate=new object(), jsonGate=new object(), displayGate=new object(), usbCleanupGate=new object();
         private readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=262144};
         private Dictionary<string,object> snapshot=new Dictionary<string,object>(), settings=new Dictionary<string,object>();
         private volatile bool running=true, connectRequested=false, connected=false;
-        private long requestId, activeRequestId=-1, attemptAcknowledged;private double lastTransportHeartbeat;
+        private long requestId, activeRequestId=-1, attemptAcknowledged, repeatWarningRequest=-1;private double lastTransportHeartbeat;
         private sealed class TransportFailure : IOException
         {
             internal readonly string Code;internal readonly bool Retryable;
@@ -116,6 +151,8 @@ namespace InterlinkedMaster
         private readonly byte[] sensorFirst=new byte[1048576],sensorSecond=new byte[1048576];
         private string sensorHash="";private DateTime sensorChanged=DateTime.MinValue;
         private SensorSampler sensorSampler;
+        private readonly SensorPinLease samplePins=new SensorPinLease(PinnedSensor);
+        private Dictionary<string,object> frameSensors;
         private readonly JavaScriptSerializer sensorJson=new JavaScriptSerializer {MaxJsonLength=262144};
         private string displayStatus="disconnected", captureStatus="";
         private readonly Stopwatch clock=Stopwatch.StartNew();
@@ -204,15 +241,15 @@ namespace InterlinkedMaster
             new Thread(ReadInput){IsBackground=true,Name="MASTER input"}.Start();
             new Thread(WriteFrames){IsBackground=true,Name="MASTER preview pipe"}.Start();
             usbThread=new Thread(UsbLoop){IsBackground=true,Name="MASTER LCD"};usbThread.Start();
-            sensorSampler=new SensorSampler(ReadSensors);sensorSampler.Start();
+            sensorSampler=new SensorSampler(ReadSensors,1000,samplePins.Dispose);sensorSampler.Start();
             Emit("status","requestId",0,"connected",false,"displayStatus","disconnected","protocolVersion",2,"cleanupComplete",true);
             double nextReport=0;long previousSequence=0;double previousTime=0;var pacer=new FramePacer(Stopwatch.Frequency);
             Dictionary<string,object> reportedSensors=null;
             while(running){
                 long frameStart=Stopwatch.GetTimestamp();var watch=Stopwatch.StartNew();var config=Settings();int fps=FrameRate(config);
                 Dictionary<string,object> state;lock(gate)state=new Dictionary<string,object>(snapshot);
-                var sensors=sensorSampler.Latest();
-                if(sensors!=null){state["temperatures"]=sensors;if(!object.ReferenceEquals(sensors,reportedSensors)){reportedSensors=sensors;Emit("sensors","temperatures",sensors);}}
+                frameSensors=sensorSampler.Latest();
+                if(frameSensors!=null&&!object.ReferenceEquals(frameSensors,reportedSensors)){reportedSensors=frameSensors;Emit("sensors","temperatures",frameSensors);}
                 try {
                     using(var bitmap=DrawFrame(state,config,clock.Elapsed.TotalSeconds))using(var stream=new MemoryStream())using(var parameters=new EncoderParameters(1)){
                         parameters.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,100L);bitmap.Save(stream,jpegCodec,parameters);
@@ -284,6 +321,16 @@ namespace InterlinkedMaster
         {
             usbFrameReady.WaitOne(UsbFrameWait(clock.Elapsed.TotalSeconds,lastSend,lastChanged,conflictCheck,haveFrame));
         }
+        private void ReportAcknowledgedFrame(long id,bool repeated)
+        {
+            if(repeated==(repeatWarningRequest==id))return;
+            lock(displayGate){
+                if(!connected||!CurrentRequest(id))return;
+                repeatWarningRequest=repeated?id:-1;
+            }
+            if(repeated)Status("render_stale","Repeating the last picture while awaiting a fresh frame.",id);
+            else Status("connected",null,id);
+        }
         private void UsbLoop()
         {
             long last=0;double conflictCheck=0,lastSend=0,lastChanged=0;
@@ -304,13 +351,13 @@ namespace InterlinkedMaster
                     else {
                         if(FrameStale(clock.Elapsed.TotalSeconds,lastChanged))throw new TransportFailure("renderer_stale","Renderer stopped producing fresh frames; LCD stream stopped.");
                         if(!RepeatDue(clock.Elapsed.TotalSeconds,lastSend)){WaitForUsbFrame(lastSend,lastChanged,conflictCheck,true);continue;}
-                        Status("render_stale","Repeating the last picture while awaiting a fresh frame.",id);
                     }
                     var ack=Stopwatch.StartNew();if(!WaitIdle(1500,id))throw new TransportFailure("ack_timeout","LCD helper acknowledgment timed out.",true);
                     if(view.ReadByte(0)!=0||view.ReadByte(1)!=1)throw new TransportFailure("device_not_ready","LCD device readiness changed.",true);
                     CheckRequest(id);
                     byte[] packet=Packet(jpeg);view.WriteArray(Slot,packet,0,packet.Length);view.Write(2L,(byte)1);view.Flush();
                     if(!WaitIdle(1500,id))throw new TransportFailure("ack_timeout","LCD picture was not acknowledged.",true);
+                    ReportAcknowledgedFrame(id,number==last);
                     ackMs=ack.Elapsed.TotalMilliseconds;acknowledged++;
                     if(Interlocked.Increment(ref attemptAcknowledged)==1)Emit("delivery","requestId",id,"attemptAcknowledgedFrames",1);
                     if(last>0&&number>last+1)dropped+=number-last-1;last=number;lastSend=clock.Elapsed.TotalSeconds;delivered++;
@@ -438,6 +485,22 @@ namespace InterlinkedMaster
             bool valid=!(raw is bool)&&value.HasValue&&!double.IsNaN(value.Value)&&!double.IsInfinity(value.Value)&&value.Value>=0&&value.Value<150&&!Values.Bool(sensor,"stale")&&(status=="live"||status=="available"||status=="verified")&&Fresh(Values.Text(sensor,"observedAt"),5);
             return valid?value.Value.ToString("0",CultureInfo.InvariantCulture)+"°C":"—";
         }
+        private string HostTemperature(Dictionary<string,object> state,Dictionary<string,object> row,bool local,string field,bool snapshotFresh)
+        {
+            // Only the worker's sampler can supply live readings during a backend stall.
+            if(local&&frameSensors!=null){
+                string native=TemperatureText(Values.Obj(Values.Get(frameSensors,field)));
+                if(native!="—")return native;
+            }
+            if(!snapshotFresh)return "—";
+            if(row!=null){
+                string metric=TemperatureText(Values.Obj(Values.Get(row,field+"Temperature")));
+                if(metric!="—")return metric;
+            }
+            if(!local||frameSensors!=null)return "—";
+            var temperatures=Values.Obj(Values.Get(state,"temperatures"));
+            return TemperatureText(Values.Obj(Values.Get(temperatures,field)));
+        }
         internal static int FocusIndex(List<Dictionary<string,object>> projects,Dictionary<string,object> config,double time)
         {
             if(projects.Count==0)return 0;
@@ -520,6 +583,7 @@ namespace InterlinkedMaster
             internal int Page=0,PageCount=1,TotalNodes,HiddenEdges=0,Omitted;
             internal bool Partial;
             internal bool ActivityAvailable;
+            internal string FocusGroupId;
             internal readonly List<WebGroup> Groups=new List<WebGroup>();
         }
         private static string AiPhase(Dictionary<string,object> row){return Values.Text(row,"phase",Values.Text(row,"status")).ToUpperInvariant();}
@@ -607,17 +671,136 @@ namespace InterlinkedMaster
         private static void WebActivity(WebGroup group,string id,string status){if(string.IsNullOrEmpty(id))return;string previous;if(!group.Activities.TryGetValue(id,out previous)||WebRank(status)<WebRank(previous))group.Activities[id]=status;}
         private readonly Dictionary<string,int> webSlots=new Dictionary<string,int>();
         private readonly Dictionary<string,string> webSelected=new Dictionary<string,string>();
+        private readonly Dictionary<string,Dictionary<string,int>> webChatSlots=new Dictionary<string,Dictionary<string,int>>();
+        private readonly Dictionary<string,string> webHostModels=new Dictionary<string,string>();
+        private readonly Dictionary<string,Dictionary<string,int>> webChildSlots=new Dictionary<string,Dictionary<string,int>>();
+        private double webTrafficTime=double.NaN,webTrafficSpeed,webTrafficDensity,webTrafficDistance;
+        internal double WebTrafficSpeed {get{return webTrafficSpeed;}}
+        internal double WebTrafficDensity {get{return webTrafficDensity;}}
+        internal double WebTrafficDistance {get{return webTrafficDistance;}}
         private int webDensity=-1,webPendingDensity=-1;
         private double webDensitySince;
+        private bool webThreeExpanded;
+        private double webThreeSince=double.NaN;
+        internal int WebProjectOverflow {get;private set;}
         private readonly Font webName=new Font("Segoe UI",14,FontStyle.Bold,GraphicsUnit.Pixel),webDenseName=new Font("Segoe UI",12,FontStyle.Bold,GraphicsUnit.Pixel),webMeta=new Font("Segoe UI",11,FontStyle.Regular,GraphicsUnit.Pixel),webTitle=new Font("Segoe UI",14f,FontStyle.Bold,GraphicsUnit.Pixel),webTemperature=new Font("Segoe UI",32,FontStyle.Bold,GraphicsUnit.Pixel),webBinary=new Font("Consolas",10,FontStyle.Regular,GraphicsUnit.Pixel);
-        private static readonly Color WebPurple=Color.FromArgb(248,30,235),WebLilac=Color.FromArgb(255,85,244);
+        private static readonly Color WebPurple=Color.FromArgb(248,30,235),WebLilac=Color.FromArgb(255,85,244),WebBlue=Color.FromArgb(0,207,255),WebOrange=Color.FromArgb(255,104,0);
         private static string WebHost(string host){return host=="local"?"THIS-MACHINE":host=="msi"?"MSI":"HOST ?";}
         private static string WebModelName(string name){name=ModelLabel(name);int colon=name.IndexOf(':');if(colon<0)return name;string stem=name.Substring(0,colon),tag=name.Substring(colon+1).Split('-')[0];if(stem.StartsWith("gemma",StringComparison.OrdinalIgnoreCase))stem="Gemma "+stem.Substring(5);else if(stem.Length>0)stem=char.ToUpperInvariant(stem[0])+stem.Substring(1);return stem+" · "+tag.ToUpperInvariant();}
+        // Model residency is independent of project membership and inference.
+        // This roster consumes existing observations only; it never polls a runtime.
+        internal sealed class WebModelRow
+        {
+            internal string Id,Host,Name,Status;
+            internal bool Loaded;
+            internal int Queued,Working,Reviewing;
+        }
+        internal static List<WebModelRow> WebModelRoster(Dictionary<string,object> state)
+        {
+            var rows=new Dictionary<string,WebModelRow>();
+            if(!AiFresh(state))return new List<WebModelRow>();
+            var ai=Values.Obj(Values.Get(state,"ai"));
+            Func<string,string,string,WebModelRow> ensure=delegate(string host,string name,string digest){
+                if((host!="local"&&host!="msi")||name.Length==0)return null;
+                string id="model:"+host+":"+(digest.Length>0?digest:"tag:"+name);
+                WebModelRow row;if(!rows.TryGetValue(id,out row))rows[id]=row=new WebModelRow{Id=id,Host=host,Name=name,Status="loaded"};
+                return row;
+            };
+            foreach(var host in Values.Rows(Values.Get(ai,"hosts"))){
+                if(!Values.Bool(host,"available")||Values.Bool(host,"stale",true)||!Fresh(Values.Text(host,"observedAt"),60))continue;
+                foreach(var model in Values.Rows(Values.Get(host,"loadedModels"))){var row=ensure(Values.Text(host,"id"),Values.Text(model,"id"),Values.Text(model,"digest"));if(row!=null)row.Loaded=true;}
+            }
+            var flows=Values.Rows(Values.Get(ai,"flows"));
+            var seen=new HashSet<string>();foreach(var call in Values.Rows(Values.Get(ai,"activeCalls"))){
+                string flowId=Values.Text(call,"flowId");bool parentFresh=flows.Exists(delegate(Dictionary<string,object> flow){return Values.Text(flow,"id")==flowId&&!Values.Bool(flow,"stale")&&Fresh(Values.Text(flow,"observedAt",Values.Text(flow,"phaseAt")),180);});
+                string observed=Values.Text(call,"observedAt",Values.Text(call,"phaseAt"));double age=VioletObservationAge(observed);
+                if(Values.Bool(call,"stale")||double.IsNaN(age)||age<0||!parentFresh&&!Fresh(observed,180))continue;
+                string phase=Values.Text(call,"phase").ToLowerInvariant();
+                if(phase!="queued"&&phase!="request_pending"&&phase!="running"&&phase!="working"&&phase!="reviewing")continue;
+                var row=ensure(Values.Text(call,"host"),Values.Text(call,"modelId"),Values.Text(call,"digest"));if(row==null)continue;
+                string role=Values.Text(call,"role"),key=Values.Text(call,"id",Values.Text(call,"flowId")+":"+role)+":"+row.Id;
+                if(!seen.Add(key))continue;
+                if(phase=="queued")row.Queued++;else if(role=="reviewer")row.Reviewing++;else row.Working++;
+            }
+            var result=new List<WebModelRow>(rows.Values);foreach(var row in result)row.Status=row.Reviewing>0?"reviewing":row.Working>0?"working":row.Queued>0?"queued":"loaded";
+            result.Sort(delegate(WebModelRow a,WebModelRow b){int n=WebRank(a.Status).CompareTo(WebRank(b.Status));return n!=0?n:string.CompareOrdinal(a.Id,b.Id);});return result;
+        }
+        private readonly Dictionary<string,int> webModelSlots=new Dictionary<string,int>();
+        internal static string WebModelCaption(WebModelRow row)
+        {
+            if(row.Reviewing>0&&row.Working>0)return "REVIEW "+row.Reviewing+" · WORK "+row.Working+(row.Queued>0?" · Q"+row.Queued:"");
+            string status=row.Status.ToUpperInvariant();int count=row.Reviewing+row.Working+row.Queued;
+            int primary=row.Reviewing>0?row.Reviewing:row.Working>0?row.Working:row.Queued;
+            if(primary>1)status+=" · "+primary;if(row.Queued>0&&count>row.Queued)status+=" · +"+row.Queued+" Q";return status;
+        }
+        internal static void ReserveModelSpace(List<WebCard> cards)
+        {
+            foreach(var card in cards){
+                if(card.Badge)continue;
+                var rect=card.Bounds;
+                if(card.Dense)card.Bounds=new Rectangle(rect.Left,54+((rect.Top-54)/48)*29,rect.Width,27);
+                else if(rect.Height==90&&card.Role=="PROJECT")card.Bounds=new Rectangle(rect.Left,54+((rect.Top-54)/96)*58,rect.Width,54);
+                else if(card.Role=="PROJECT")card.Bounds=new Rectangle(rect.Left,58,rect.Width,52);
+                else if(card.Role=="SUBAGENTS"||card.Role=="REVIEW MODEL")card.Bounds=new Rectangle(rect.Left,205,rect.Width,24);
+                else card.Bounds=new Rectangle(rect.Left,120,rect.Width,80);
+            }
+        }
+        private void DrawWebModelRoster(Graphics g,List<WebModelRow> models,double time)
+        {
+            var retained=new HashSet<string>();foreach(string host in new[]{"local","msi"}){
+                var available=models.FindAll(delegate(WebModelRow row){return row.Host==host;});var shown=available.GetRange(0,Math.Min(3,available.Count));
+                foreach(var row in shown)retained.Add(row.Id);
+            }
+            foreach(string id in new List<string>(webModelSlots.Keys))if(!retained.Contains(id))webModelSlots.Remove(id);
+            foreach(string host in new[]{"local","msi"}){
+                int x=host=="local"?18:318;var available=models.FindAll(delegate(WebModelRow row){return row.Host==host;});var shown=available.GetRange(0,Math.Min(3,available.Count));
+                if(shown.Count==0)continue;var used=new HashSet<int>();foreach(var row in shown){int slot;if(webModelSlots.TryGetValue(row.Id,out slot))used.Add(slot);}
+                foreach(var row in shown)if(!webModelSlots.ContainsKey(row.Id))for(int slot=0;slot<3;slot++)if(used.Add(slot)){webModelSlots[row.Id]=slot;break;}
+                string heading=WebHost(host)+(available.Count>shown.Count?" · +"+(available.Count-shown.Count):"");
+                WebText(g,heading,webMeta,WebLilac,new RectangleF(x,234,144,14));
+                foreach(var row in shown){
+                    var rect=new Rectangle(x,250+webModelSlots[row.Id]*32,144,30);Color color=row.Status=="loaded"?Dim:WebColor(row.Status);WebBorder(g,rect,color,1.3f);
+                    if(WebMoving(row.Status))WebParticles(g,WebBorderPath(rect),time,color,rect.Top+x);
+                    string name=WebModelName(row.Name);if(row.Name.StartsWith("rnj-1-interlinked:",StringComparison.OrdinalIgnoreCase))name="RNJ-1 IL · "+row.Name.Substring(row.Name.IndexOf(':')+1).Split('-')[0].ToUpperInvariant();
+                    Font nameFont=g.MeasureString(name,webName).Width<=132?webName:webDenseName;
+                    WebText(g,name,nameFont,White,new RectangleF(x+6,rect.Top+1,132,18));
+                    WebText(g,WebModelCaption(row),webMeta,color,new RectangleF(x+6,rect.Top+17,132,12));
+                }
+            }
+        }
+        internal List<WebCard> LayoutWebModels(WebScene scene,List<WebModelRow> roster,double time)
+        {
+            var models=new List<WebModelRow>();foreach(var row in roster)models.Add(new WebModelRow{Id=row.Id,Host=row.Host,Name=row.Name,Status=row.Status,Loaded=row.Loaded,Queued=row.Queued,Working=row.Working,Reviewing=row.Reviewing});
+            foreach(var node in scene.Nodes){
+                if(node.Kind!="model"||!node.Fresh||(node.Host!="local"&&node.Host!="msi"))continue;
+                var row=models.Find(delegate(WebModelRow item){return item.Host==node.Host&&(item.Id==node.Id||node.Digest!=null&&node.Digest.Length>0&&item.Id=="model:"+node.Host+":"+node.Digest||node.Digest==""&&node.Id=="model:"+node.Host+":"+item.Name);});
+                if(row==null){row=new WebModelRow{Id=node.Id,Host=node.Host,Name=node.Label,Status="idle"};models.Add(row);}
+                var working=new HashSet<string>();var reviewing=new HashSet<string>();var queued=new HashSet<string>();string observed="idle";
+                foreach(var edge in scene.Edges){if(edge.Kind!="inference"||edge.To!=node.Id)continue;string status=edge.Status??node.Status,key=edge.FlowId+":"+edge.Role;if(status=="working")working.Add(key);if(status=="reviewing")reviewing.Add(key);if(status=="queued")queued.Add(key);if(WebRank(status)<WebRank(observed))observed=status;}
+                row.Working=Math.Max(row.Working,working.Count);row.Reviewing=Math.Max(row.Reviewing,reviewing.Count);row.Queued=Math.Max(row.Queued,queued.Count);
+                if(WebRank(observed)<WebRank(row.Status))row.Status=observed;
+                if(row.Reviewing>0&&WebRank(row.Status)>2)row.Status="reviewing";else if(row.Working>0&&WebRank(row.Status)>3)row.Status="working";else if(row.Queued>0&&WebRank(row.Status)>4)row.Status="queued";
+            }
+            var cards=new List<WebCard>();foreach(string host in new[]{"local","msi"}){
+                var available=models.FindAll(delegate(WebModelRow row){return row.Host==host;});if(available.Count==0){webHostModels.Remove(host);continue;}
+                available.Sort(delegate(WebModelRow a,WebModelRow b){int rank=WebRank(a.Status).CompareTo(WebRank(b.Status));return rank!=0?rank:string.CompareOrdinal(a.Id,b.Id);});string previous;WebModelRow selected=null;if(webHostModels.TryGetValue(host,out previous))selected=available.Find(delegate(WebModelRow row){return row.Id==previous;});
+                if(selected==null||!WebMoving(selected.Status)||WebRank(available[0].Status)<WebRank(selected.Status))selected=available[0];
+                if(available.TrueForAll(delegate(WebModelRow row){return row.Status=="loaded"||row.Status=="idle";})){available.Sort(delegate(WebModelRow a,WebModelRow b){return string.CompareOrdinal(a.Id,b.Id);});selected=available[(int)(Math.Max(0,time)/4)%available.Count];}
+                webHostModels[host]=selected.Id;string caption=WebModelCaption(selected);if(selected.Status=="idle")caption="INACTIVE";bool mixed=selected.Working>0&&selected.Reviewing>0||selected.Queued>0&&(selected.Working>0||selected.Reviewing>0);if(mixed){var parts=new List<string>();if(selected.Reviewing>0)parts.Add("REVIEWING "+selected.Reviewing);if(selected.Working>0)parts.Add("WORKING "+selected.Working);if(selected.Queued>0)parts.Add("QUEUED "+selected.Queued);caption=string.Join(" · ",parts.ToArray());}
+                string name=WebModelName(selected.Name);if(selected.Name.StartsWith("rnj-1-interlinked:",StringComparison.OrdinalIgnoreCase))name="RNJ-1 IL · "+selected.Name.Substring(selected.Name.IndexOf(':')+1).Split('-')[0].ToUpperInvariant();
+                var card=new WebCard{Bounds=new Rectangle(host=="local"?16:246,322,214,36),GroupId="host:"+host,Role="HOSTMODEL",Host=host,Label=name,Body=WebModelCaption(selected),Mixed=mixed,Status=selected.Status,Summary=caption.Trim(),NodeId=selected.Id,HiddenCount=available.Count-1,ItemCount=available.Count};
+                foreach(var row in available){card.Nodes.Add(row.Id);if(row.Id.IndexOf(":tag:",StringComparison.Ordinal)>=0)card.Nodes.Add("model:"+host+":"+row.Name);}
+                foreach(var node in scene.Nodes)if(node.Kind=="model"&&node.Host==host){card.Nodes.Add(node.Id);if(node.Id==selected.Id||node.Digest!=null&&selected.Id=="model:"+host+":"+node.Digest)card.ObservedAt=node.ObservedAt;foreach(var edge in scene.Edges)if(edge.To==node.Id&&edge.Kind=="inference"){var actor=scene.Nodes.Find(delegate(WebNode item){return item.Id==edge.From;});if(actor!=null&&actor.Kind=="reviewer")card.Nodes.Add(actor.Id);}}
+                cards.Add(card);
+            }return cards;
+        }
         private static int WebRank(string status){switch(status){case "test_failed":return 0;case "waiting":return 1;case "reviewing":return 2;case "working":return 3;case "queued":return 4;case "finished":return 5;default:return 9;}}
         private static bool WebMoving(string status){return status=="working"||status=="reviewing";}
+        internal static bool WebCompletionFresh(string observedAt,DateTime utcNow){DateTime when;if(!DateTime.TryParse(observedAt,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out when))return false;double age=(utcNow.ToUniversalTime()-when.ToUniversalTime()).TotalSeconds;return age>=0&&age<3;}
+        private static bool WebCompletionFresh(string observedAt){return WebCompletionFresh(observedAt,DateTime.UtcNow);}
         private static bool WebShown(string status){return WebRank(status)<9;}
-        private static string WebLabel(string status){switch(status){case "test_failed":return "FAILED";case "waiting":return "NEEDS INPUT";case "reviewing":return "REVIEWING";case "queued":return "QUEUED";case "finished":return "FINISHED";default:return "WORKING";}}
-        private static Color WebColor(string status){return status=="test_failed"?Red:status=="waiting"?Amber:status=="finished"?Green:status=="queued"||status=="idle"?Dim:WebPurple;}
+        private static string WebLabel(string status){switch(status){case "test_failed":return "FAILED";case "waiting":return "NEEDS INPUT";case "reviewing":return "REVIEWING";case "queued":return "QUEUED";case "finished":return "FINISHED";case "idle":return "IDLE";case "loaded":return "LOADED";default:return "WORKING";}}
+        private static Color WebColor(string status){return status=="test_failed"?Red:status=="waiting"?Amber:status=="finished"?Green:status=="queued"||status=="idle"||status=="loaded"?Dim:WebPurple;}
         private static string WebPhase(Dictionary<string,object> flow)
         {
             string phase=AiPhase(flow);
@@ -626,20 +809,21 @@ namespace InterlinkedMaster
             if(phase=="REVIEWING")return "reviewing";
             if(phase=="REVIEW_PENDING"||phase=="READY_FOR_REVIEW"||phase=="WAITING"||phase=="RESULT_READY"&&Values.Text(flow,"resultState")=="review_required")return "waiting";
             if(AiActive(phase))return "working";
-            if(phase=="APPLIED"||phase=="COMPLETED"||phase=="RESPONSE_RECEIVED"||phase=="RESULT_READY")return Fresh(Values.Text(flow,"terminalAt",Values.Text(flow,"phaseAt")),3)?"finished":"idle";
+            if(phase=="APPLIED"||phase=="COMPLETED"||phase=="RESPONSE_RECEIVED"||phase=="RESULT_READY")return WebCompletionFresh(Values.Text(flow,"terminalAt",Values.Text(flow,"phaseAt")))?"finished":"idle";
             return "idle";
         }
         private static string WebProjectState(Dictionary<string,object> row)
         {
             string status=ProjectState(row);var activity=Values.Obj(Values.Get(row,"activity"));var health=Values.Obj(Values.Get(row,"health"));var workspace=Values.Obj(Values.Get(row,"workspace"));
             if(status=="test_failed")return Fresh(Values.Text(health,"observedAt"),180)?status:"idle";
-            if(status=="turn_finished")return Fresh(Values.Text(activity,"observedAt"),3)?"finished":"idle";
+            if(status=="turn_finished")return WebCompletionFresh(Values.Text(activity,"observedAt"))?"finished":"idle";
             if(status=="waiting"||status=="working"){bool observed=!Values.Bool(activity,"stale")&&Fresh(Values.Text(activity,"observedAt"),180);string work=Values.Text(workspace,"status");bool workspaceLive=Fresh(Values.Text(workspace,"observedAt"),15)&&(Waiting(work)||work=="working"||work=="running"||work=="busy"||work=="editing");return observed||workspaceLive?status:"idle";}return "idle";
         }
         private static void WebGroupNode(WebNode node,string group){if(!string.IsNullOrEmpty(group))node.Groups.Add(group);}
         internal static WebScene BuildWebScene(Dictionary<string,object> state,Dictionary<string,object> config,double time)
         {
             var scene=new WebScene();var nodes=new Dictionary<string,WebNode>();var aliases=new Dictionary<string,WebNode>();var groups=new Dictionary<string,WebGroup>();
+            scene.FocusGroupId=Values.Text(config,"focusProject").Length>0?"project:"+Values.Text(config,"focusProject"):"";
             var ai=Values.Obj(Values.Get(state,"ai"));var graph=Values.Obj(Values.Get(state,"lifecycleGraph"));var display=Values.Obj(Values.Get(state,"coolerDisplay"));
             bool fresh=SnapshotFresh(state),aiFresh=AiFresh(state);var titles=Values.Obj(Values.Get(display,"titles"));
             scene.Partial=Values.Bool(graph,"partial")||Values.Bool(ai,"partial")||Values.Bool(display,"activityPartial");scene.Omitted=Values.Int(graph,"omittedCount");
@@ -681,7 +865,7 @@ namespace InterlinkedMaster
             }
             if(aiFresh)foreach(var call in Values.Rows(Values.Get(ai,"activeCalls"))){
                 if(Values.Bool(call,"stale")||!Fresh(Values.Text(call,"observedAt",Values.Text(call,"phaseAt")),180))continue;
-                string origin=Values.Text(call,"origin"),flow=Values.Text(call,"flowId"),status=AiPhase(call)=="QUEUED"?"queued":"working";var parent=flows.Find(delegate(Dictionary<string,object> row){return Values.Text(row,"id")==flow;});
+                string callPhase=AiPhase(call);if(callPhase!="QUEUED"&&callPhase!="REQUEST_PENDING"&&callPhase!="RUNNING"&&callPhase!="WORKING"&&callPhase!="REVIEWING")continue;string origin=Values.Text(call,"origin"),flow=Values.Text(call,"flowId"),status=callPhase=="QUEUED"?"queued":"working";var parent=flows.Find(delegate(Dictionary<string,object> row){return Values.Text(row,"id")==flow;});
                 string project=parent==null?Values.Text(call,"projectId"):Values.Text(parent,"projectId"),group=groupFor(project,origin),host=Values.Text(call,"host"),role=Values.Text(call,"role");WebActivity(groups[group],flow.Length>0?flow:Values.Text(call,"id"),status);
                 var node=AddModelNode(nodes,aliases,host,Values.Text(call,"modelId"),Values.Text(call,"digest"),true,status=="working");if(node==null)continue;WebGroupNode(node,group);node.FlowId=flow;node.Origin=origin;node.Role=role;string callStatus=role=="reviewer"&&status=="working"?"reviewing":status;if(WebRank(callStatus)<WebRank(node.Status))node.Status=callStatus;node.Detail=WebHost(host);node.ObservedAt=Values.Text(call,"phaseAt");
                 var route=scene.Edges.Find(delegate(WebEdge edge){return edge.Kind=="inference"&&edge.FlowId==flow&&edge.Role==role&&edge.To==node.Id;});
@@ -691,16 +875,17 @@ namespace InterlinkedMaster
             }
             // Short, validated return/read observations retain their true model identity.
             if(aiFresh)foreach(var pulse in Values.Rows(Values.Get(ai,"pulses"))){
-                string kind=Values.Text(pulse,"kind");if((kind!="response_received"&&kind!="request_sent"&&kind!="result_read")||!Fresh(Values.Text(pulse,"occurredAt"),3))continue;
+                string kind=Values.Text(pulse,"kind");if((kind!="response_received"&&kind!="request_sent"&&kind!="result_read")||!WebCompletionFresh(Values.Text(pulse,"occurredAt")))continue;
                 string flow=Values.Text(pulse,"flowId"),origin=Values.Text(pulse,"origin"),host=Values.Text(pulse,"host"),role=Values.Text(pulse,"role");var parent=flows.Find(delegate(Dictionary<string,object> row){return Values.Text(row,"id")==flow;});
                 var model=parent==null?new Dictionary<string,object>():Values.Obj(Values.Get(parent,"model"));if(host.Length==0)host=Values.Text(model,"host");if(role.Length==0)role=parent==null?"analysis":Values.Text(parent,"role","analysis");
-                string project=parent==null?Values.Text(pulse,"projectId"):Values.Text(parent,"projectId"),group=groupFor(project,origin);WebActivity(groups[group],flow,kind=="request_sent"?"working":kind=="result_read"?"idle":"finished");var node=AddModelNode(nodes,aliases,host,Values.Text(pulse,"modelId",Values.Text(model,"modelId")),Values.Text(pulse,"digest",Values.Text(model,"digest")),true,false);if(node==null)continue;
-                WebGroupNode(node,group);node.FlowId=flow;node.Origin=origin;node.Role=role;if(!WebShown(node.Status))node.Status=kind=="result_read"?"idle":kind=="request_sent"?"working":"finished";node.Detail=kind=="result_read"?"RESULT READ":WebHost(host);node.ObservedAt=Values.Text(pulse,"occurredAt");
-                if(origin=="violet_bridge"&&!scene.Edges.Exists(delegate(WebEdge edge){return edge.To==node.Id&&edge.Kind=="inference"&&edge.FlowId==flow;}))AddWebEdge(scene.Edges,"violet",node.Id,"inference",flow,host,role);
+                string parentPhase=parent==null?"":AiPhase(parent);bool terminal=parentPhase=="APPLIED"||parentPhase=="COMPLETED"||parentPhase=="RESPONSE_RECEIVED"||parentPhase=="CANCELLED"||parentPhase=="INTERRUPTED"||parentPhase=="FAILED"||parentPhase=="RECOVERY_REQUIRED"||parentPhase=="RESULT_READY"&&Values.Text(parent,"resultState")!="review_required";string parentStatus=parent==null?"idle":WebPhase(parent);if(terminal&&!WebShown(parentStatus)&&kind!="result_read")continue;string pulseStatus=terminal?parentStatus:kind=="request_sent"?"working":kind=="result_read"?"idle":"finished";
+                string project=parent==null?Values.Text(pulse,"projectId"):Values.Text(parent,"projectId"),group=groupFor(project,origin);WebActivity(groups[group],flow,pulseStatus);var node=AddModelNode(nodes,aliases,host,Values.Text(pulse,"modelId",Values.Text(model,"modelId")),Values.Text(pulse,"digest",Values.Text(model,"digest")),true,false);if(node==null)continue;
+                WebGroupNode(node,group);node.FlowId=flow;node.Origin=origin;node.Role=role;if(!WebShown(node.Status))node.Status=pulseStatus;node.Detail=kind=="result_read"?"RESULT READ":WebHost(host);node.ObservedAt=terminal&&parentStatus=="finished"?Values.Text(parent,"terminalAt",Values.Text(parent,"phaseAt")):Values.Text(pulse,"occurredAt");
+                if(origin=="violet_bridge"&&(kind=="result_read"||!scene.Edges.Exists(delegate(WebEdge edge){return edge.To==node.Id&&edge.Kind=="inference"&&edge.FlowId==flow;})))AddWebEdge(scene.Edges,"violet",node.Id,kind=="result_read"?"bridge":"inference",flow,host,role);
             }
             if(fresh)foreach(var row in Values.Rows(Values.Get(graph,"nodes"))){
                 string id=Values.Text(row,"nodeId"),status=Values.Text(row,"status"),kind=Values.Text(row,"kind"),project=Values.Text(row,"projectId");if(id.Length==0||Values.Text(row,"confidence")=="stale"||!Fresh(Values.Text(row,"observedAt"),180))continue;
-                if(status=="turn_finished")status=Fresh(Values.Text(row,"observedAt"),3)?"finished":"idle";if(!WebShown(status))continue;
+                if(status=="turn_finished")status=WebCompletionFresh(Values.Text(row,"observedAt"))?"finished":"idle";if(!WebShown(status))continue;
                 string group=groupFor(project,"codex"),title=Values.Text(titles,id,kind=="codex_child"?"Subagent":"Codex chat");WebActivity(groups[group],"codex:"+id,status);
                 var node=new WebNode{Id="codex:"+id,Kind=kind=="codex_child"?"codex_child":"codex_main",Label=title,Detail=kind=="codex_child"&&Values.Text(row,"parentNodeId").Length==0?"PARENT ?":WebLabel(status),Status=status,ProjectId=project,ParentId=Values.Text(row,"parentNodeId"),Origin="codex",ObservedAt=Values.Text(row,"observedAt"),Fresh=true};WebGroupNode(node,group);nodes[node.Id]=node;
                 if(project.Length>0&&nodes.ContainsKey("project:"+project))AddWebEdge(scene.Edges,node.Id,"project:"+project,"association");
@@ -724,7 +909,10 @@ namespace InterlinkedMaster
         {
             internal Rectangle Bounds;
             internal string GroupId,Role,Label,Body,Status,Summary;
-            internal bool Dense,Badge;
+            internal bool Dense,Badge,Mixed,OverflowSpotlight;
+            internal string NodeId,Host,ObservedAt;
+            internal int HiddenCount,ItemCount,SubCount;
+            internal readonly List<WebNode> Items=new List<WebNode>();
             internal readonly HashSet<string> Nodes=new HashSet<string>();
         }
         private static string WebActivityKey(WebNode node){return string.IsNullOrEmpty(node.FlowId)?node.Id:node.FlowId;}
@@ -756,113 +944,149 @@ namespace InterlinkedMaster
             if(actor==null)return null;var edge=scene.Edges.Find(delegate(WebEdge row){return row.Kind=="inference"&&row.FlowId==actor.FlowId&&row.Role==role;});return edge==null?null:scene.Nodes.Find(delegate(WebNode node){return node.Id==edge.To&&node.Kind=="model";});
         }
         private static string WebRoleStatus(WebScene scene,WebNode actor,string role){var edge=scene.Edges.Find(delegate(WebEdge row){return row.Kind=="inference"&&row.FlowId==actor.FlowId&&row.Role==role;});return edge==null||string.IsNullOrEmpty(edge.Status)?actor.Status:edge.Status;}
+        internal static List<WebNode> WebMainItems(WebGroup group)
+        {
+            var result=new List<WebNode>();var keys=new HashSet<string>();
+            foreach(var node in group.Items){if(node.Kind!="codex_main"&&node.Kind!="worker"&&node.Kind!="analysis")continue;if(!WebShown(node.Status))continue;if(keys.Add(WebActivityKey(node)))result.Add(node);}
+            if(result.Count==0)foreach(var node in group.Items)if(node.Kind=="codex_child"&&WebShown(node.Status)&&keys.Add(node.Id))result.Add(node);
+            if(result.Count==0)foreach(var node in group.Items)if(node.Kind=="model"&&node.Detail=="RESULT READ"&&keys.Add(node.Id))result.Add(node);
+            result.Sort(delegate(WebNode a,WebNode b){return string.CompareOrdinal(a.Id,b.Id);});return result;
+        }
+        private static WebNode WebFocusedItem(WebGroup group,double time)
+        {
+            var items=WebMainItems(group);var urgent=group.Items.FindAll(delegate(WebNode node){return node.Kind!="model"&&(node.Status=="test_failed"||node.Status=="waiting"||node.Pinned);});if(items.Count==0&&urgent.Count==0)return null;
+            if(urgent.Count>0){urgent.Sort(delegate(WebNode a,WebNode b){int rank=WebRank(a.Status).CompareTo(WebRank(b.Status));return rank!=0?rank:string.CompareOrdinal(a.Id,b.Id);});return urgent[0];}
+            return items.Count==0?null:items[(int)(Math.Max(0,time)/1.8)%items.Count];
+        }
+        private List<WebNode> WebVisibleItems(WebGroup group,int capacity,WebNode focus,double time)
+        {
+            var all=WebMainItems(group);Dictionary<string,int> slots;if(!webChatSlots.TryGetValue(group.Id,out slots))webChatSlots[group.Id]=slots=new Dictionary<string,int>();int stableCapacity=all.Count>capacity?capacity-1:capacity;
+            var shown=new List<WebNode>();var ranked=new List<WebNode>(all);ranked.Sort(delegate(WebNode a,WebNode b){int rank=WebRank(a.Status).CompareTo(WebRank(b.Status));if(rank==0){bool ar=slots.ContainsKey(a.Id)&&slots[a.Id]<stableCapacity,br=slots.ContainsKey(b.Id)&&slots[b.Id]<stableCapacity;rank=(ar?0:1).CompareTo(br?0:1);}return rank!=0?rank:string.CompareOrdinal(a.Id,b.Id);});
+            for(int i=0;i<Math.Min(stableCapacity,ranked.Count);i++)shown.Add(ranked[i]);var live=new HashSet<string>();foreach(var node in shown)live.Add(node.Id);
+            foreach(string id in new List<string>(slots.Keys))if(!live.Contains(id)||slots[id]>=stableCapacity)slots.Remove(id);
+            var used=new HashSet<int>(slots.Values);foreach(var node in shown)if(!slots.ContainsKey(node.Id))for(int slot=0;slot<stableCapacity;slot++)if(used.Add(slot)){slots[node.Id]=slot;break;}
+            if(all.Count>capacity){var remaining=all.FindAll(delegate(WebNode node){return !live.Contains(node.Id);});var rotating=remaining[(int)(Math.Max(0,time)/1.8)%remaining.Count];slots[rotating.Id]=capacity-1;shown.Add(rotating);}
+            shown.Sort(delegate(WebNode a,WebNode b){return slots[a.Id].CompareTo(slots[b.Id]);});return shown;
+        }
         internal List<WebCard> LayoutWeb(WebScene scene,double time)
         {
-            var projectGroups=scene.Groups.FindAll(delegate(WebGroup group){return group.Kind=="project";});int count=projectGroups.Count,target=count<=2?0:count<=6?1:2;
-            if(webDensity<0||target>webDensity){webDensity=target;webPendingDensity=-1;webSlots.Clear();}
-            else if(target<webDensity){if(webPendingDensity!=target){webPendingDensity=target;webDensitySince=time;}else if(time-webDensitySince>=8){webDensity=target;webPendingDensity=-1;webSlots.Clear();}}
+            var projectGroups=scene.Groups.FindAll(delegate(WebGroup group){return group.Kind=="project";});int count=projectGroups.Count,target=count<=2?0:count<=6?1:2;bool entering=webDensity<0||target>webDensity;
+            if(webDensity<0||target>webDensity){webDensity=target;webPendingDensity=-1;}
+            else if(target<webDensity){if(webPendingDensity!=target){webPendingDensity=target;webDensitySince=time;}else if(time-webDensitySince>=8){webDensity=target;webPendingDensity=-1;}}
             else webPendingDensity=-1;
-            var shown=projectGroups.GetRange(0,Math.Min(projectGroups.Count,webDensity==0?2:webDensity==1?6:12));var live=new HashSet<string>();foreach(var group in shown)live.Add(group.Id);
-            foreach(string id in new List<string>(webSlots.Keys))if(!live.Contains(id))webSlots.Remove(id);
-            foreach(string id in new List<string>(webSelected.Keys))if(!scene.Groups.Exists(delegate(WebGroup group){return group.Id==id;}))webSelected.Remove(id);
-            var occupied=new HashSet<int>(webSlots.Values);foreach(var group in shown)if(!webSlots.ContainsKey(group.Id))for(int slot=0;slot<(webDensity==0?2:webDensity==1?6:12);slot++)if(occupied.Add(slot)){webSlots[group.Id]=slot;break;}
+            if(count==3){if(entering){webThreeExpanded=true;webThreeSince=time-8;}else if(double.IsNaN(webThreeSince))webThreeSince=time;else if(time-webThreeSince>=8)webThreeExpanded=true;}else{webThreeExpanded=false;webThreeSince=double.NaN;}
+            projectGroups.Sort(delegate(WebGroup a,WebGroup b){int ar=a.Status=="test_failed"?0:a.Status=="waiting"?1:a.Id==scene.FocusGroupId?2:a.Items.Exists(delegate(WebNode n){return n.Pinned;})?3:4;int br=b.Status=="test_failed"?0:b.Status=="waiting"?1:b.Id==scene.FocusGroupId?2:b.Items.Exists(delegate(WebNode n){return n.Pinned;})?3:4;return ar!=br?ar.CompareTo(br):string.CompareOrdinal(a.Id,b.Id);});
+            int capacity=webDensity==0?2:webDensity==1?6:12;var shown=projectGroups.GetRange(0,Math.Min(count,capacity));WebProjectOverflow=Math.Max(0,count-shown.Count);var live=new HashSet<string>();foreach(var group in shown)live.Add(group.Id);int slotCapacity=webDensity==1&&count==3&&webThreeExpanded?3:capacity;var allocation=new List<WebGroup>(shown);allocation.Sort(delegate(WebGroup a,WebGroup b){int sa,sb;if(!webSlots.TryGetValue(a.Id,out sa))sa=int.MaxValue;if(!webSlots.TryGetValue(b.Id,out sb))sb=int.MaxValue;return sa!=sb?sa.CompareTo(sb):string.CompareOrdinal(a.Id,b.Id);});
+            foreach(string id in new List<string>(webSlots.Keys))if(!live.Contains(id)||webSlots[id]>=slotCapacity)webSlots.Remove(id);
+            foreach(string id in new List<string>(webChatSlots.Keys))if(!scene.Groups.Exists(delegate(WebGroup group){return group.Id==id;}))webChatSlots.Remove(id);
+            var used=new HashSet<int>(webSlots.Values);foreach(var group in allocation)if(!webSlots.ContainsKey(group.Id))for(int slot=0;slot<slotCapacity;slot++)if(used.Add(slot)){webSlots[group.Id]=slot;break;}
+            var focusGroups=scene.Groups.FindAll(delegate(WebGroup group){return group.Status=="test_failed"||group.Status=="waiting";});
+            focusGroups.Sort(delegate(WebGroup a,WebGroup b){int rank=WebRank(a.Status).CompareTo(WebRank(b.Status));return rank!=0?rank:string.CompareOrdinal(a.Id,b.Id);});
+            WebGroup focused=focusGroups.Count>0?focusGroups[0]:shown.Find(delegate(WebGroup group){return group.Id==scene.FocusGroupId;})??shown.Find(delegate(WebGroup group){return group.Items.Exists(delegate(WebNode node){return node.Pinned;});});
+            if(focused==null&&shown.Count>0){var order=new List<WebGroup>(shown);order.Sort(delegate(WebGroup a,WebGroup b){return webSlots[a.Id].CompareTo(webSlots[b.Id]);});focused=order[(int)(Math.Max(0,time)/2.4)%order.Count];}
+            if(focused==null&&scene.Groups.Count>0)focused=scene.Groups[0];WebNode selected=focused==null?null:WebFocusedItem(focused,time);
             var cards=new List<WebCard>();foreach(var group in shown){
-                int slot=webSlots[group.Id],side=webDensity==0?slot:slot%2,row=webDensity==0?0:slot/2,x=side==0?18:318;var selected=SelectWebItem(group);
-                if(webDensity>0){
-                    var card=new WebCard{Bounds=new Rectangle(x,54+row*(webDensity==1?96:48),144,webDensity==1?90:43),GroupId=group.Id,Role=group.Kind=="project"?"PROJECT":group.Label,Label=group.Label,Status=group.Status,Summary=WebSummary(group,webDensity==2),Dense=webDensity==2};card.Nodes.Add(group.Id);foreach(var node in group.Items)card.Nodes.Add(node.Id);
-                    if(selected!=null){if(selected.Kind=="codex_main")card.Body="CODEX CHAT\n"+selected.Label;else {var model=selected.Kind=="model"?selected:WebModel(scene,selected,selected.Kind=="analysis"?selected.Role:"worker");var review=WebModel(scene,selected,"reviewer");card.Body=model==null?(selected.Kind=="codex_child"?"Subagent · parent unknown":"Worker: "+WebHost(selected.Host)):WebModelName(model.Label)+"\n"+WebHost(model.Host);if(review!=null&&group.Status=="reviewing")card.Body+="\n"+WebModelName(review.Label)+" · "+WebHost(review.Host);}}
-                    if(string.IsNullOrEmpty(card.Body))card.Body=WebCounts(group);if(!card.Dense&&group.Status!="test_failed"&&group.Status!="waiting"&&group.Status!="queued"&&group.Status!="finished"){int subs=WebCount(group,"codex_child");if(subs>0)card.Summary=subs+" subs · "+WebLabel(group.Status);else if(group.Activities.Count>1)card.Summary=WebLabel(group.Status)+" · +"+(group.Activities.Count-1);}cards.Add(card);continue;
+                int slot=webSlots[group.Id],side=slot%2,row=slot/2,x=side==0?14:310;var all=WebMainItems(group);bool three=webDensity==1&&count==3&&webThreeExpanded;
+                int y=webDensity==0?57:webDensity==1?57+row*(three?134:86):57+row*43,height=webDensity==0?42:webDensity==1?(three?26:22):39;
+                var header=new WebCard{Bounds=new Rectangle(x,y,156,height),GroupId=group.Id,Role="PROJECT",Label=group.Label,Status=group.Status,Summary=WebSummary(group,true),Dense=webDensity==2,ItemCount=all.Count,SubCount=WebCount(group,"codex_child")};header.Nodes.Add(group.Id);
+                header.Items.AddRange(all);if(header.Dense)foreach(var node in group.Items)header.Nodes.Add(node.Id);cards.Add(header);
+                if(header.Dense)continue;int rows=webDensity==0?6:3;var items=WebVisibleItems(group,rows,focused==group?selected:null,time);header.HiddenCount=Math.Max(0,all.Count-items.Count);foreach(var hidden in all)if(!items.Exists(delegate(WebNode visible){return visible.Id==hidden.Id;}))header.Nodes.Add(hidden.Id);
+                foreach(var node in items){int position=webChatSlots[group.Id][node.Id],top=webDensity==0?112+position*31:y+(three?34+position*30:26+position*20);int h=webDensity==0||three?25:16;
+                    string role=node.Kind=="codex_main"?"CODEX CHAT":node.Kind=="codex_child"?"SUBAGENT":AiOrigin(node.Origin);string label=node.Label;if(node.Kind=="worker"||node.Kind=="analysis"){var model=WebModel(scene,node,node.Kind=="worker"?"worker":node.Role);label=AiOrigin(node.Origin)+(model==null?"":" · "+WebModelName(model.Label));}
+                    var card=new WebCard{Bounds=new Rectangle(x,top,156,h),GroupId=group.Id,Role="CHAT",OverflowSpotlight=all.Count>rows&&position==rows-1,NodeId=node.Id,Label=label,Body=role,Status=node.Status,ObservedAt=node.ObservedAt,Summary=WebLabel(node.Status),ItemCount=1};card.Nodes.Add(node.Id);cards.Add(card);
                 }
-                var header=new WebCard{Bounds=new Rectangle(x,58,144,66),GroupId=group.Id,Role=group.Kind=="project"?"PROJECT":group.Label,Label=group.Label,Status=group.Status,Summary=WebSummary(group,false)};header.Nodes.Add(group.Id);cards.Add(header);if(selected==null)continue;
-                bool codex=selected.Kind=="codex_main"||selected.Kind=="codex_child";var workerModel=codex?null:selected.Kind=="model"?selected:WebModel(scene,selected,selected.Kind=="analysis"?selected.Role:"worker");
-                string primaryStatus=workerModel==null?selected.Status:WebRoleStatus(scene,selected,selected.Kind=="model"||selected.Kind=="analysis"?selected.Role:"worker");bool separateHost=!codex&&workerModel!=null&&selected.Kind=="worker"&&selected.Host.Length>0&&selected.Host!=workerModel.Host;
-                var primary=new WebCard{Bounds=new Rectangle(x,156,144,104),GroupId=group.Id,Role=codex?(selected.Kind=="codex_main"?"CODEX CHAT":"SUBAGENT"):workerModel==null?AiOrigin(selected.Origin):separateHost?"WORKER · "+WebHost(selected.Host):"LOCAL MODEL",Label=codex?selected.Label:workerModel==null?selected.Label:WebModelName(workerModel.Label),Body=codex?(selected.Kind=="codex_child"&&selected.ParentId.Length==0?"PARENT UNKNOWN":""):(separateHost?"Model: ":"")+WebHost(workerModel==null?selected.Host:workerModel.Host),Status=primaryStatus,Summary=selected.Detail=="RESULT READ"?"RESULT READ":primaryStatus=="idle"&&selected.Kind=="worker"?"WORK COMPLETE":WebLabel(primaryStatus)};primary.Nodes.Add(selected.Id);if(workerModel!=null)primary.Nodes.Add(workerModel.Id);cards.Add(primary);
-                if(codex){var children=group.Items.FindAll(delegate(WebNode node){return node.Kind=="codex_child"&&(node.ParentId.Length==0||"codex:"+node.ParentId==selected.Id);});if(children.Count>0){var sub=new WebCard{Bounds=new Rectangle(x,277,144,65),GroupId=group.Id,Role="SUBAGENTS",Label=children.Count+" active",Status="working",Summary=""};foreach(var child in children){sub.Nodes.Add(child.Id);if(WebRank(child.Status)<WebRank(sub.Status))sub.Status=child.Status;}sub.Summary=WebLabel(sub.Status);cards.Add(sub);}}
-                else {var review=WebModel(scene,selected,"reviewer");if(review!=null&&group.Status=="reviewing"){var card=new WebCard{Bounds=new Rectangle(x,277,144,65),GroupId=group.Id,Role="REVIEW MODEL",Label=WebModelName(review.Label),Status="reviewing",Summary=WebHost(review.Host)+" · REVIEWING"};card.Nodes.Add(review.Id);foreach(var node in group.Items)if(node.Kind=="reviewer"&&node.FlowId==selected.FlowId)card.Nodes.Add(node.Id);cards.Add(card);}}
+                if(webDensity==0){var children=group.Items.FindAll(delegate(WebNode node){return node.Kind=="codex_child"&&WebShown(node.Status);});if(children.Count>0){string status="idle";foreach(var child in children)if(WebRank(child.Status)<WebRank(status))status=child.Status;var childCard=new WebCard{Bounds=new Rectangle(x,297,156,18),GroupId=group.Id,Role="SUBAGENTS",Label=children.Count+" SUBAGENTS",Status=status,ObservedAt=children[0].ObservedAt,Summary=WebLabel(status)};foreach(var child in children)childCard.Nodes.Add(child.Id);cards.Add(childCard);}}
             }
-            string[] sources={"source:violet_bridge","source:assistant","source:buddy","source:calibration","source:codex","source:local_ai"};for(int i=0;i<sources.Length;i++){
-                var group=scene.Groups.Find(delegate(WebGroup row){return row.Id==sources[i];});if(group==null)continue;int tasks=group.Activities.Count;string countText=tasks.ToString(CultureInfo.InvariantCulture)+(group.Partial?"?":"");string cue=group.Status=="test_failed"?"FAILED":group.Status=="waiting"?"INPUT":group.Status=="reviewing"?"REVIEW":group.Status=="queued"?"QUEUED":group.Status=="finished"?"FINISHED":group.Status=="idle"?"READ":tasks==1?"task":"tasks";
-                var badge=new WebCard{Bounds=new Rectangle(166,54+i*17,148,16),GroupId=group.Id,Label=group.Label+" · "+countText+" "+cue,Status=group.Status,Summary=WebSummary(group,true),Badge=true};badge.Nodes.Add(group.Id);foreach(var node in group.Items)badge.Nodes.Add(node.Id);cards.Add(badge);
-            }
-            if(webDensity==0&&shown.Count==1&&!cards.Exists(delegate(WebCard card){return card.Badge;})){
-                foreach(var card in cards){
-                    if(card.Role=="PROJECT")card.Bounds=new Rectangle(144,58,192,66);
-                    else if(card.Role=="SUBAGENTS"||card.Role=="REVIEW MODEL")card.Bounds=new Rectangle(316,156,144,88);
-                    else card.Bounds=new Rectangle(20,156,144,104);
+            if(focused!=null){var items=WebMainItems(focused);var card=new WebCard{Bounds=WebFocusBounds(webDensity==2),GroupId=focused.Id,Role="FOCUS",Label=selected==null?"No chat observation":selected.Label,Body=focused.Label,Status=selected==null?focused.Status:selected.Status,NodeId=selected==null?null:selected.Id,ObservedAt=selected==null?"":selected.ObservedAt,Dense=webDensity==2,ItemCount=items.Count,SubCount=WebCount(focused,"codex_child"),HiddenCount=Math.Max(0,items.Count-3),Summary=selected!=null&&(selected.Detail=="RESULT READ"||focused.Items.Exists(delegate(WebNode node){return node.Detail=="RESULT READ"&&node.FlowId==selected.FlowId;}))?"RESULT READ":WebCounts(focused)};card.Items.AddRange(items);if(selected!=null)card.Nodes.Add(selected.Id);cards.Add(card);}
+            if(webDensity==1&&count==3&&webThreeExpanded&&focused!=null&&focused.Kind=="project"){
+                var children=focused.Items.FindAll(delegate(WebNode child){return child.Kind=="codex_child"&&WebShown(child.Status)&&scene.Edges.Exists(delegate(WebEdge edge){return edge.Kind=="parent"&&edge.To==child.Id&&scene.Nodes.Exists(delegate(WebNode node){return node.Id==edge.From;});});});
+                if(children.Count>0){Dictionary<string,int> slots;if(!webChildSlots.TryGetValue(focused.Id,out slots))webChildSlots[focused.Id]=slots=new Dictionary<string,int>();children.Sort(delegate(WebNode a,WebNode b){int rank=WebRank(a.Status).CompareTo(WebRank(b.Status));if(rank==0)rank=(slots.ContainsKey(a.Id)?0:1).CompareTo(slots.ContainsKey(b.Id)?0:1);return rank!=0?rank:string.CompareOrdinal(a.Id,b.Id);});var shownChildren=children.GetRange(0,Math.Min(3,children.Count));var ids=new HashSet<string>();foreach(var child in shownChildren)ids.Add(child.Id);foreach(string id in new List<string>(slots.Keys))if(!ids.Contains(id))slots.Remove(id);var occupied=new HashSet<int>(slots.Values);foreach(var child in shownChildren)if(!slots.ContainsKey(child.Id))for(int slot=0;slot<3;slot++)if(occupied.Add(slot)){slots[child.Id]=slot;break;}
+                    cards.Add(new WebCard{Bounds=new Rectangle(310,181,156,16),GroupId=focused.Id,Role="CHILD_HEADER",Label=focused.Label+" · SUBAGENTS",Status="idle",HiddenCount=Math.Max(0,children.Count-shownChildren.Count)});
+                    foreach(var child in shownChildren){var detail=new WebCard{Bounds=new Rectangle(310,201+slots[child.Id]*25,156,20),GroupId=focused.Id,Role="CHILD_DETAIL",Body="SUBAGENT",Label=child.Label,NodeId=child.Id,Status=child.Status,ObservedAt=child.ObservedAt,Summary=WebLabel(child.Status)};detail.Nodes.Add(child.Id);cards.Add(detail);}
                 }
             }
+            var sources=scene.Groups.FindAll(delegate(WebGroup group){return group.Kind=="source";});sources.Sort(delegate(WebGroup a,WebGroup b){int rank=WebRank(a.Status).CompareTo(WebRank(b.Status));return rank!=0?rank:string.CompareOrdinal(a.Id,b.Id);});int hiddenProjects=Math.Max(0,count-shown.Count);bool coverage=hiddenProjects>0||scene.Omitted>0;
+            if(sources.Count>0||coverage){int index=(int)(Math.Max(0,time)/2.4)%(sources.Count+(coverage?1:0));var source=index<sources.Count?sources[index]:null;
+                var badge=new WebCard{Bounds=WebSourceBounds,GroupId=source==null?"coverage":source.Id,Role="SOURCE",Badge=true,Status=source==null?"idle":source.Status,Label=source==null?(hiddenProjects>0?"+"+hiddenProjects+" PROJECTS":"")+(scene.Omitted>0?(hiddenProjects>0?" · ":"")+"+"+scene.Omitted+" ITEMS":""):source.Label+" · "+source.Activities.Count+(sources.Count>1?" +"+(sources.Count-1)+" MORE":""),Summary=source==null?"PARTIAL COVERAGE":WebSummary(source,true),HiddenCount=source==null?hiddenProjects:sources.Count-1};if(source!=null){badge.Nodes.Add(source.Id);foreach(var node in source.Items)badge.Nodes.Add(node.Id);}cards.Add(badge);
+            }
+            foreach(var group in shown){var header=cards.Find(delegate(WebCard card){return card.Role=="PROJECT"&&card.GroupId==group.Id;});foreach(var node in group.Items){if(node.Kind=="model")continue;if(!cards.Exists(delegate(WebCard card){return card.Role!="FOCUS"&&card.GroupId==group.Id&&card.Nodes.Contains(node.Id);}))header.Nodes.Add(node.Id);}}
             return cards;
         }
+        internal static int WebWorkload(WebScene scene){var ids=new HashSet<string>();foreach(var group in scene.Groups)foreach(var activity in group.Activities)if(WebMoving(activity.Value))ids.Add(activity.Key);return ids.Count;}
+        internal static double WebTargetSpeed(int tasks){return tasks<=0?0:150*(.55+.45*Math.Sqrt(Math.Min(18,tasks)/18.0));}
+        internal static double WebTargetDensity(int tasks){return tasks<=0?0:1.8*(.3+.7*Math.Sqrt(Math.Min(18,tasks)/18.0));}
+        internal void UpdateWebTraffic(WebScene scene,double time){int count=WebWorkload(scene);double targetSpeed=WebTargetSpeed(count),targetDensity=WebTargetDensity(count);if(double.IsNaN(webTrafficTime)||time<webTrafficTime){webTrafficTime=time;webTrafficSpeed=targetSpeed;webTrafficDensity=targetDensity;webTrafficDistance=Math.Max(0,time)*targetSpeed;return;}double delta=Math.Max(0,time-webTrafficTime),blend=1-Math.Exp(-delta/.7),old=webTrafficSpeed;webTrafficSpeed+=(targetSpeed-webTrafficSpeed)*blend;webTrafficDensity+=(targetDensity-webTrafficDensity)*blend;webTrafficDistance+=(old+webTrafficSpeed)*delta/2;webTrafficTime=time;}
         private static PointF[] WebBorderPath(Rectangle rect){return new[]{new PointF(rect.Left+6,rect.Top),new PointF(rect.Right,rect.Top),new PointF(rect.Right,rect.Bottom-6),new PointF(rect.Right-6,rect.Bottom),new PointF(rect.Left,rect.Bottom),new PointF(rect.Left,rect.Top+6),new PointF(rect.Left+6,rect.Top)};}
         private static double WebPathLength(PointF[] path){double length=0;for(int i=1;i<path.Length;i++){double dx=path[i].X-path[i-1].X,dy=path[i].Y-path[i-1].Y;length+=Math.Sqrt(dx*dx+dy*dy);}return length;}
         private void WebParticles(Graphics g,PointF[] path,double time,Color color,int seed)
         {
-            double length=WebPathLength(path);int count=Math.Max(3,Math.Min(18,(int)(length/28)));
-            for(int n=0;n<count;n++){
-                double d=(time*55+n*length/count+seed*13)%length;var point=PathPoint(path,d);
-                for(int tail=1;tail<=3;tail++){
-                    var trail=PathPoint(path,(d-tail*5+length)%length);float radius=1.7f-tail*.3f;
-                    using(var brush=new SolidBrush(Color.FromArgb(155-tail*35,color)))g.FillEllipse(brush,trail.X-radius,trail.Y-radius,radius*2,radius*2);
-                }
-                using(var glow=new SolidBrush(Color.FromArgb(50,color)))g.FillEllipse(glow,point.X-5,point.Y-5,10,10);
-                using(var glow=new SolidBrush(Color.FromArgb(95,color)))g.FillEllipse(glow,point.X-2.5f,point.Y-2.5f,5,5);
-                using(var core=new SolidBrush(Color.FromArgb(235,White)))g.FillEllipse(core,point.X-1,point.Y-1,2,2);
-                using(var brush=new SolidBrush(Color.FromArgb(255,n%3==0?White:color)))g.DrawString(((n+seed+(int)(time*1.2))&1).ToString(CultureInfo.InvariantCulture),webBinary,brush,point.X-3,point.Y-6,StringFormat.GenericTypographic);
+            double length=WebPathLength(path);if(length<=0||webTrafficDensity<=0||webTrafficSpeed<=0)return;double scale=length<360?.28:.65;
+            int maximum=Math.Max(1,Math.Min(48,(int)Math.Ceiling(length/42*1.8*scale)));double visible=length/42*webTrafficDensity*scale;
+            for(int n=0;n<maximum;n++){
+                double alpha=Math.Max(0,Math.Min(1,visible-n));if(alpha<=0)continue;double d=(webTrafficDistance+((n*.61803398875+seed*.013)%1)*length)%length;var point=PathPoint(path,d);
+                for(int tail=1;tail<=2;tail++){var trail=PathPoint(path,(d-tail*5+length)%length);using(var brush=new SolidBrush(Color.FromArgb((int)(alpha*(105-tail*30)),color)))g.FillEllipse(brush,trail.X-1.1f,trail.Y-1.1f,2.2f,2.2f);}
+                using(var glow=new SolidBrush(Color.FromArgb((int)(alpha*35),color)))g.FillEllipse(glow,point.X-3,point.Y-3,6,6);
+                using(var brush=new SolidBrush(Color.FromArgb((int)(alpha*235),n%4==0?White:color)))g.DrawString(((n+seed+(int)(time*3))&1).ToString(CultureInfo.InvariantCulture),webBinary,brush,point.X-3,point.Y-6,StringFormat.GenericTypographic);
             }
         }
-        private static Color WebFlash(string status,double time){Color color=WebColor(status);if(status!="test_failed"&&status!="waiting"&&status!="finished")return color;double amount=.48+.52*(.5+.5*Math.Sin(time*Math.PI*2));return Color.FromArgb((int)(color.R*amount),(int)(color.G*amount),(int)(color.B*amount));}
+        private static Color WebHeadingColor(double time){double mix=(1+Math.Cos(time*Math.PI*2/3))/2;return Color.FromArgb((int)(WebPurple.R+(255-WebPurple.R)*mix),(int)(WebPurple.G+(255-WebPurple.G)*mix),(int)(WebPurple.B+(255-WebPurple.B)*mix));}
+        private static Color WebFlash(string status,double time){Color color=WebColor(status);if(status!="test_failed"&&status!="waiting"&&status!="finished")return color;double amount=.64+.36*(.5+.5*Math.Sin(time*Math.PI*2));return Color.FromArgb((int)(color.R*amount),(int)(color.G*amount),(int)(color.B*amount));}
         private void WebText(Graphics g,string text,Font font,Color color,RectangleF bounds,bool wrap=false)
         {
             using(var brush=new SolidBrush(color))using(var format=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=wrap?StringFormatFlags.LineLimit:StringFormatFlags.NoWrap})g.DrawString(text??"",font,brush,bounds,format);
         }
+        private void WebStatusParticles(Graphics g,WebCard card,double time)
+        {
+            var path=WebBorderPath(card.Bounds);if(WebMoving(card.Status)){WebParticles(g,path,time,WebColor(card.Status),card.Bounds.Top+card.Bounds.Left);return;}
+            if(card.Status!="test_failed"&&card.Status!="waiting"&&card.Status!="finished")return;double age=VioletObservationAge(card.ObservedAt??"");bool completed=card.Status=="finished";if(completed&&!double.IsNaN(age)&&(age<0||age>=3))return;double fade=completed&&!double.IsNaN(age)?Math.Max(0,1-age/3):1;
+            double length=WebPathLength(path);int count=Math.Max(4,Math.Min(18,(int)Math.Ceiling(length/45)));Color color=WebColor(card.Status);
+            for(int n=0;n<count;n++){double d=(((n*.61803398875)%1)*length+(completed&&!double.IsNaN(age)?age:time)*(card.Status=="waiting"?18:card.Status=="test_failed"?11:24))%length;var point=PathPoint(path,d);double alpha=fade*(.45+.55*Math.Pow(Math.Sin(time*(card.Status=="test_failed"?8:4)+n*2.3),2));using(var glow=new SolidBrush(Color.FromArgb((int)(alpha*38),color)))g.FillEllipse(glow,point.X-4,point.Y-4,8,8);using(var brush=new SolidBrush(Color.FromArgb((int)(alpha*245),color)))g.FillEllipse(brush,point.X-1.4f,point.Y-1.4f,2.8f,2.8f);}
+        }
         private void DrawWebCard(Graphics g,WebCard card,double time)
         {
-            Rectangle rect=card.Bounds;Color color=WebFlash(card.Status,time);using(var brush=new SolidBrush(Color.Black))g.FillRectangle(brush,rect);if(WebMoving(card.Status)){WebBorder(g,rect,Color.FromArgb(24,color),8);WebBorder(g,rect,Color.FromArgb(45,color),5);}WebBorder(g,rect,color,2);
-            if(WebMoving(card.Status))WebParticles(g,WebBorderPath(rect),time,color,rect.Top+rect.Left);
-            if(card.Badge){Text(g,card.Label,webMeta,color,new RectangleF(rect.Left+5,rect.Top+1,rect.Width-10,14),StringAlignment.Center);return;}
-            int pad=7;if(card.Dense){WebText(g,card.Label,webDenseName,White,new RectangleF(rect.Left+pad,rect.Top+3,rect.Width-2*pad,16));WebText(g,card.Summary,webMeta,color,new RectangleF(rect.Left+pad,rect.Top+22,rect.Width-2*pad,15));return;}
-            bool compact=rect.Height==90&&card.Role=="PROJECT";
-            if(compact){Font labelFont=g.MeasureString(card.Label,webName).Width>rect.Width-2*pad?webDenseName:webName;WebText(g,card.Label,labelFont,White,new RectangleF(rect.Left+pad,rect.Top+4,rect.Width-2*pad,19));if((card.Body??"").StartsWith("CODEX CHAT\n",StringComparison.Ordinal)){WebText(g,"CODEX CHAT",webMeta,WebLilac,new RectangleF(rect.Left+pad,rect.Top+25,rect.Width-2*pad,14));WebText(g,card.Body.Substring(11),webDenseName,White,new RectangleF(rect.Left+pad,rect.Top+38,rect.Width-2*pad,33),true);}else {string[] lines=(card.Body??"").Split('\n');for(int i=0;i<Math.Min(3,lines.Length);i++)WebText(g,lines[i],webMeta,WebLilac,new RectangleF(rect.Left+pad,rect.Top+25+i*14,rect.Width-2*pad,14));}WebText(g,card.Summary,webMeta,color,new RectangleF(rect.Left+pad,rect.Bottom-17,rect.Width-2*pad,14));return;}
-            WebText(g,card.Role,webMeta,color,new RectangleF(rect.Left+pad,rect.Top+4,rect.Width-2*pad,14));bool chat=card.Role=="CODEX CHAT";
-            WebText(g,card.Label,chat?webTitle:webName,White,new RectangleF(rect.Left+pad,rect.Top+22,rect.Width-2*pad,chat?40:20),chat);
-            if(!string.IsNullOrEmpty(card.Body))WebText(g,card.Body,webMeta,WebLilac,new RectangleF(rect.Left+pad,rect.Top+44,rect.Width-2*pad,15));
-            if(!string.IsNullOrEmpty(card.Summary))WebText(g,card.Summary,webMeta,color,new RectangleF(rect.Left+pad,rect.Bottom-18,rect.Width-2*pad,15));
+            Rectangle rect=card.Bounds;Color color=WebFlash(card.Status,time);if(card.Role=="CHILD_HEADER"){WebText(g,card.Label,webMeta,WebLilac,new RectangleF(rect.Left,rect.Top,rect.Width-(card.HiddenCount>0?24:0),rect.Height));if(card.HiddenCount>0)Text(g,"+"+card.HiddenCount,webMeta,WebLilac,new RectangleF(rect.Right-23,rect.Top,23,rect.Height),StringAlignment.Far);return;}using(var brush=new SolidBrush(Color.Black))g.FillRectangle(brush,rect);
+            if(WebMoving(card.Status)&&!card.Badge){WebBorder(g,rect,Color.FromArgb(20,color),5);WebBorder(g,rect,Color.FromArgb(35,color),3);}WebBorder(g,rect,color,rect.Height<=22?1.2f:1.7f);if(!card.Badge)WebStatusParticles(g,card,time);
+            if(card.Badge){Text(g,card.Label,webMeta,color,new RectangleF(rect.Left+4,rect.Top+1,rect.Width-8,rect.Height-2),StringAlignment.Center);return;}
+            if(card.Role=="HOSTMODEL"){
+                if(card.Mixed){Text(g,WebHost(card.Host),webMeta,WebHeadingColor(time),new RectangleF(rect.Left+6,rect.Top,rect.Width-12,12),StringAlignment.Center);if(card.HiddenCount>0)Text(g,"+"+card.HiddenCount,webMeta,WebLilac,new RectangleF(rect.Right-28,rect.Top,21,12),StringAlignment.Far);Text(g,card.Label,webDenseName,White,new RectangleF(rect.Left+7,rect.Top+12,rect.Width-14,13));Text(g,card.Summary,webMeta,color,new RectangleF(rect.Left+7,rect.Top+24,rect.Width-14,12),StringAlignment.Center);return;}
+                Text(g,WebHost(card.Host),webName,WebHeadingColor(time),new RectangleF(rect.Left+6,rect.Top,rect.Width-12,16),StringAlignment.Center);
+                if(card.HiddenCount>0)Text(g,"+"+card.HiddenCount,webMeta,WebLilac,new RectangleF(rect.Right-28,rect.Top+1,21,13),StringAlignment.Far);
+                WebText(g,card.Label,webDenseName,White,new RectangleF(rect.Left+7,rect.Top+17,103,17));Text(g,card.Summary,webMeta,color,new RectangleF(rect.Left+111,rect.Top+18,96,15),StringAlignment.Far);return;
+            }
+            if(card.Role=="FOCUS"){
+                Text(g,card.Body,card.Dense?webDenseName:webMeta,WebLilac,new RectangleF(rect.Left+5,rect.Top+1,rect.Width-10,13),StringAlignment.Center);
+                WebText(g,card.Label,webDenseName,White,new RectangleF(rect.Left+7,rect.Top+(card.Dense?14:12),rect.Width-14,card.Dense?29:30),true);
+                Text(g,card.Summary=="RESULT READ"?card.Summary:WebLabel(card.Status),webMeta,color,new RectangleF(rect.Left+5,rect.Top+43,rect.Width-10,12),StringAlignment.Center);
+                if(card.Dense){int row=0;foreach(var item in card.Items){if(item.Id==card.NodeId)continue;if(row==2)break;string label=row==1&&card.HiddenCount>0?"+"+(card.HiddenCount+1)+" MORE ITEMS":item.Label;Text(g,label,webMeta,Dim,new RectangleF(rect.Left+6,rect.Top+55+row*13,rect.Width-12,12),StringAlignment.Center);row++;}Text(g,card.ItemCount+" ITEMS · "+card.SubCount+" SUBS",webMeta,WebLilac,new RectangleF(rect.Left+5,rect.Top+80,rect.Width-10,12),StringAlignment.Center);}return;
+            }
+            if(card.Role=="CHAT"||card.Role=="CHILD_DETAIL"){
+                string prefix=card.OverflowSpotlight?"+":card.Body=="CODEX CHAT"?"C":card.Body=="SUBAGENT"?"S":"AI";Text(g,prefix,webMeta,color,new RectangleF(rect.Left+5,rect.Top+1,19,rect.Height-2));Text(g,card.Label,webDenseName,White,new RectangleF(rect.Left+24,rect.Top+1,rect.Width-29,rect.Height-2));return;
+            }
+            if(card.Role=="SUBAGENTS"){Text(g,card.Label,webMeta,White,new RectangleF(rect.Left+5,rect.Top+1,rect.Width-10,rect.Height-2),StringAlignment.Center);return;}
+            if(card.Role=="PROJECT"){
+                if(card.Dense){WebText(g,card.Label,webDenseName,White,new RectangleF(rect.Left+6,rect.Top+3,rect.Width-12,16));WebText(g,card.Summary,webMeta,color,new RectangleF(rect.Left+6,rect.Top+22,rect.Width-12,14));return;}
+                if(rect.Height>30){WebText(g,card.Label,webName,White,new RectangleF(rect.Left+7,rect.Top+5,rect.Width-14,19));WebText(g,card.ItemCount+" ITEMS · "+card.SubCount+" SUBS"+(card.HiddenCount>0?" · +"+card.HiddenCount:""),webMeta,WebLilac,new RectangleF(rect.Left+7,rect.Top+25,rect.Width-14,14));}
+                else {WebText(g,card.Label,webName,White,new RectangleF(rect.Left+6,rect.Top+1,103,20));Text(g,card.HiddenCount>0?"+"+card.HiddenCount+" MORE":card.SubCount+" SUBS",webMeta,Dim,new RectangleF(rect.Left+108,rect.Top+1,42,20),StringAlignment.Far);}return;
+            }
+            WebText(g,card.Label,webName,White,new RectangleF(rect.Left+7,rect.Top+3,rect.Width-14,20));
         }
         internal static PointF[] WebRoute(WebCard from,WebCard to)
         {
-            if(from!=null&&from.Badge||to!=null&&to.Badge){
-                var badge=from!=null&&from.Badge?from:to;var other=badge==from?to:from;
-                float y=badge.Bounds.Top+badge.Bounds.Height/2;PointF[] path;
-                if(other!=null){
-                    bool left=other.Bounds.Right<=240;float side=left?Math.Max(badge.Bounds.Left,other.Bounds.Right+4):Math.Min(badge.Bounds.Right,other.Bounds.Left-4);
-                    float edge=left?other.Bounds.Right:other.Bounds.Left,otherY=other.Bounds.Top+other.Bounds.Height/2;
-                    path=new[]{new PointF(left?badge.Bounds.Left:badge.Bounds.Right,y),new PointF(side,y),new PointF(side,otherY),new PointF(edge,otherY)};
-                } else {
-                    var outside=new PointF(164,178);
-                    path=new[]{new PointF(badge.Bounds.Left,y),new PointF(164,y),outside,VioletBackAnchor};
-                }
-                if(badge!=from)Array.Reverse(path);return path;
+            if(from==null||to==null){var card=from??to;var path=card.Role=="HOSTMODEL"?WebModelHubRoute(card.Host):ProjectHubRoute(card);if(from==null)Array.Reverse(path);return path;}
+            if(from.Role=="HOSTMODEL"||to.Role=="HOSTMODEL"){
+                var model=from.Role=="HOSTMODEL"?from:to;var actor=model==from?to:from;bool left=model.Host=="local";float target=model.Bounds.Left+model.Bounds.Width/2,edge=actor.Badge?(left?actor.Bounds.Left:actor.Bounds.Right):(actor.Bounds.Right<=240?actor.Bounds.Right:actor.Bounds.Left),y=actor.Bounds.Top+actor.Bounds.Height/2,gutter=actor.Badge?(left?174:306):actor.Bounds.Right<=240?178:302;
+                var path=new[]{new PointF(edge,y),new PointF(gutter,y),new PointF(gutter,318),new PointF(target,318),new PointF(target,model.Bounds.Top)};if(model==from)Array.Reverse(path);return path;
             }
-            if(from==null||to==null){var card=from??to;var path=ProjectHubRoute(card);if(from==null)Array.Reverse(path);return path;}
-            if(from.Role=="PROJECT"&&from.Bounds.Left==144||to.Role=="PROJECT"&&to.Bounds.Left==144){
-                var project=from.Role=="PROJECT"?from:to;var branch=project==from?to:from;
-                float x=branch.Bounds.Left+branch.Bounds.Width/2,y=project.Bounds.Top+project.Bounds.Height/2;
-                var route=new[]{new PointF(x,branch.Bounds.Top),new PointF(x,y),new PointF(x<240?project.Bounds.Left:project.Bounds.Right,y)};
-                if(project==from)Array.Reverse(route);return route;
-            }
-            if(from.Bounds.Left==20&&to.Bounds.Left==316||to.Bounds.Left==20&&from.Bounds.Left==316){
-                bool forward=from.Bounds.Left<to.Bounds.Left;var left=forward?from:to;var right=forward?to:from;
-                var route=new[]{new PointF(left.Bounds.Right,left.Bounds.Top+16),new PointF(196,left.Bounds.Top+16),new PointF(196,140),new PointF(right.Bounds.Left+right.Bounds.Width/2,140),new PointF(right.Bounds.Left+right.Bounds.Width/2,right.Bounds.Top)};
-                if(!forward)Array.Reverse(route);return route;
-            }
-            if(from.Bounds.Left==to.Bounds.Left){WebCard upper=from.Bounds.Top<to.Bounds.Top?from:to,lower=upper==from?to:from;float x=upper.Bounds.Left+upper.Bounds.Width/2;return new[]{new PointF(x,upper.Bounds.Bottom),new PointF(x,lower.Bounds.Top)};}
-            return new[]{new PointF(from.Bounds.Left+from.Bounds.Width/2,from.Bounds.Top),new PointF(from.Bounds.Left+from.Bounds.Width/2,132),new PointF(to.Bounds.Left+to.Bounds.Width/2,132),new PointF(to.Bounds.Left+to.Bounds.Width/2,to.Bounds.Top)};
+            if(from.Badge||to.Badge){var badge=from.Badge?from:to;var other=badge==from?to:from;bool left=other.Bounds.Right<=240;float gutter=left?172:308,cy=other.Bounds.Top+other.Bounds.Height/2,by=badge.Bounds.Top+badge.Bounds.Height/2;var path=new[]{new PointF(left?badge.Bounds.Left:badge.Bounds.Right,by),new PointF(gutter,by),new PointF(gutter,cy),new PointF(left?other.Bounds.Right:other.Bounds.Left,cy)};if(badge!=from)Array.Reverse(path);return path;}
+            bool fromLeft=from.Bounds.Right<=240,toLeft=to.Bounds.Right<=240;float fromY=from.Bounds.Top+from.Bounds.Height/2,toY=to.Bounds.Top+to.Bounds.Height/2;
+            if(fromLeft==toLeft){float gutter=fromLeft?176:304;var route=new[]{new PointF(fromLeft?from.Bounds.Right:from.Bounds.Left,fromY),new PointF(gutter,fromY),new PointF(gutter,toY),new PointF(toLeft?to.Bounds.Right:to.Bounds.Left,toY)};return route;}
+            return new[]{new PointF(fromLeft?from.Bounds.Right:from.Bounds.Left,fromY),new PointF(fromLeft?176:304,fromY),new PointF(fromLeft?176:304,318),new PointF(toLeft?176:304,318),new PointF(toLeft?176:304,toY),new PointF(toLeft?to.Bounds.Right:to.Bounds.Left,toY)};
         }
         private void DrawWebLinks(Graphics g,List<WebCard> cards,WebScene scene,Dictionary<string,object> state,double time)
         {
             var drawn=new HashSet<string>();foreach(var edge in scene.Edges){
-                var froms=edge.From=="violet"?new List<WebCard>{null}:cards.FindAll(delegate(WebCard card){return card.Nodes.Contains(edge.From);});var tos=edge.To=="violet"?new List<WebCard>{null}:cards.FindAll(delegate(WebCard card){return card.Nodes.Contains(edge.To);});
-                foreach(var from in froms)foreach(var to in tos){if(from==to||from!=null&&to!=null&&from.GroupId!=to.GroupId&&edge.Kind!="parent")continue;
+                var froms=edge.From=="violet"?new List<WebCard>{null}:cards.FindAll(delegate(WebCard card){return card.Role!="FOCUS"&&card.Nodes.Contains(edge.From);});var tos=edge.To=="violet"?new List<WebCard>{null}:cards.FindAll(delegate(WebCard card){return card.Role!="FOCUS"&&card.Nodes.Contains(edge.To);});
+                foreach(var from in froms)foreach(var to in tos){if(from==to||from!=null&&to!=null&&from.GroupId!=to.GroupId&&edge.Kind!="parent"&&from.Role!="HOSTMODEL"&&to.Role!="HOSTMODEL")continue;
                     string key=(from==null?"violet":from.GroupId+":"+from.Bounds.Top)+">"+(to==null?"violet":to.GroupId+":"+to.Bounds.Top);if(!drawn.Add(key))continue;
                     var target=to??from;
                     if((from==null||to==null)&&target.Role=="PROJECT"){
@@ -891,44 +1115,50 @@ namespace InterlinkedMaster
         {
             object raw=Values.Get(metric,"value");double? value=Values.Number(metric,"value");string status=Values.Text(metric,"status");return raw is bool||!value.HasValue||double.IsNaN(value.Value)||double.IsInfinity(value.Value)||value.Value<0||value.Value>maximum||Values.Bool(metric,"stale")||!Fresh(Values.Text(metric,"observedAt"),5)||(status!="live"&&status!="available"&&status!="verified")?null:value;
         }
-        private void DrawWebResources(Graphics g,Dictionary<string,object> state)
+        private void DrawWebResources(Graphics g,Dictionary<string,object> state,double time)
         {
             var display=Values.Obj(Values.Get(state,"coolerDisplay"));bool fresh=SnapshotFresh(state);var resources=Values.Rows(Values.Get(display,"resources"));int index=0;
             foreach(string host in new[]{"local","msi"}){
-                var row=resources.Find(delegate(Dictionary<string,object> item){return Values.Text(item,"id")==host;})??new Dictionary<string,object>();var local=host=="local"?Values.Obj(Values.Get(state,"temperatures")):new Dictionary<string,object>();
-                var cpu=Values.Obj(Values.Get(row,"cpuTemperature"));var gpu=Values.Obj(Values.Get(row,"gpuTemperature"));if(host=="local"){if(TemperatureText(cpu)=="—")cpu=Values.Obj(Values.Get(local,"cpu"));if(TemperatureText(gpu)=="—")gpu=Values.Obj(Values.Get(local,"gpu"));}
-                string cpuText=fresh?TemperatureText(cpu):"—",gpuText=fresh?TemperatureText(gpu):"—";double? load=fresh?WebMetric(Values.Obj(Values.Get(row,"gpuLoad")),100):null,used=fresh?WebMetric(Values.Obj(Values.Get(row,"vramUsed")),1125899906842624):null,total=fresh?WebMetric(Values.Obj(Values.Get(row,"vramTotal")),1125899906842624):null;
-                var rect=new Rectangle(index==0?18:248,350,214,114);WebBorder(g,rect,WebPurple,2);
-                WebText(g,WebHost(host),webName,WebLilac,new RectangleF(rect.Left+8,rect.Top+3,198,18));
-                WebText(g,"CPU",webDenseName,WebLilac,new RectangleF(rect.Left+8,rect.Top+23,90,16));WebText(g,"GPU",webDenseName,WebLilac,new RectangleF(rect.Left+115,rect.Top+23,90,16));
-                DrawWebTemperature(g,cpuText,new RectangleF(rect.Left+5,rect.Top+35,101,48));DrawWebTemperature(g,gpuText,new RectangleF(rect.Left+112,rect.Top+35,101,48));
-                using(var pen=new Pen(WebPurple,1.5f))g.DrawLine(pen,rect.Left+107,rect.Top+23,rect.Left+107,rect.Top+81);
-                WebText(g,load.HasValue?"GPU LOAD":"GPU LOAD —",webMeta,WebLilac,new RectangleF(rect.Left+8,rect.Top+84,72,14));
-                if(load.HasValue){var bar=new Rectangle(rect.Left+78,rect.Top+88,126,6);using(var pen=new Pen(WebPurple,1.5f))g.DrawRectangle(pen,bar);using(var brush=new SolidBrush(WebLilac))g.FillRectangle(brush,bar.Left+1,bar.Top+1,(float)((bar.Width-2)*load.Value/100),bar.Height-1);}
-                string vram=used.HasValue&&total.HasValue&&total.Value>0&&used.Value<=total.Value?"VRAM "+(used.Value/1073741824).ToString("0.#",CultureInfo.InvariantCulture)+" / "+(total.Value/1073741824).ToString("0.#",CultureInfo.InvariantCulture)+" GB":"VRAM —";WebText(g,vram,webMeta,White,new RectangleF(rect.Left+8,rect.Top+98,198,13));index++;
+                var row=resources.Find(delegate(Dictionary<string,object> item){return Values.Text(item,"id")==host;})??new Dictionary<string,object>();
+                string cpuText=HostTemperature(state,row,host=="local","cpu",fresh),gpuText=HostTemperature(state,row,host=="local","gpu",fresh);
+                double? load=fresh?WebMetric(Values.Obj(Values.Get(row,"gpuLoad")),100):null,used=fresh?WebMetric(Values.Obj(Values.Get(row,"vramUsed")),1125899906842624):null,total=fresh?WebMetric(Values.Obj(Values.Get(row,"vramTotal")),1125899906842624):null;
+                var rect=new Rectangle(index==0?16:246,370,214,94);using(var brush=new SolidBrush(Color.Black))g.FillRectangle(brush,rect);WebBorder(g,rect,WebPurple,1.6f);
+                Text(g,WebHost(host),webName,WebHeadingColor(time),new RectangleF(rect.Left+7,rect.Top+1,200,18),StringAlignment.Center);
+                WebText(g,"CPU",webDenseName,WebLilac,new RectangleF(rect.Left+8,rect.Top+17,90,15));WebText(g,"GPU",webDenseName,WebLilac,new RectangleF(rect.Left+116,rect.Top+17,90,15));
+                DrawWebTemperature(g,cpuText,WebTemperatureBounds(rect,0));DrawWebTemperature(g,gpuText,WebTemperatureBounds(rect,1));
+                using(var pen=new Pen(WebPurple,1))g.DrawLine(pen,rect.Left+106,rect.Top+20,rect.Left+106,rect.Top+62);
+                WebText(g,"GPU LOAD",webMeta,WebLilac,new RectangleF(rect.Left+8,rect.Top+63,68,14));DrawWebBar(g,new RectangleF(rect.Left+76.5f,rect.Top+67.5f,95,6),load.HasValue?load.Value/100:(double?)null);
+                using(var numeric=new Font("Consolas",11,FontStyle.Regular,GraphicsUnit.Pixel)){
+                    Text(g,load.HasValue?Math.Round(load.Value).ToString("0",CultureInfo.InvariantCulture)+"%":"—",numeric,White,new RectangleF(rect.Left+174,rect.Top+63,32,14),StringAlignment.Far);
+                    bool valid=used.HasValue&&total.HasValue&&total.Value>0&&used.Value<=total.Value;string vram=valid?(used.Value/1073741824).ToString("0.#",CultureInfo.InvariantCulture)+"/"+(total.Value/1073741824).ToString("0.#",CultureInfo.InvariantCulture)+" GB":"—/— GB";
+                    WebText(g,"VRAM",webMeta,WebLilac,new RectangleF(rect.Left+8,rect.Top+77,35,14));Text(g,vram,numeric,White,new RectangleF(rect.Left+44,rect.Top+77,77,14),StringAlignment.Far);
+                    DrawWebBar(g,new RectangleF(rect.Left+124.5f,rect.Top+81.5f,47,6),valid?used.Value/total.Value:(double?)null);Text(g,valid?Math.Round(used.Value/total.Value*100).ToString("0",CultureInfo.InvariantCulture)+"%":"—",numeric,White,new RectangleF(rect.Left+174,rect.Top+77,32,14),StringAlignment.Far);
+                }index++;
             }
         }
+        private void DrawWebBar(Graphics g,RectangleF rect,double? fraction){using(var pen=new Pen(WebPurple,1))g.DrawRectangle(pen,rect.X,rect.Y,rect.Width,rect.Height);if(!fraction.HasValue)return;double fill=Math.Max(0,Math.Min(1,fraction.Value));if(fill<=0)return;using(var brush=new SolidBrush(WebLilac))g.FillRectangle(brush,rect.Left+1.5f,rect.Top+1.5f,(float)((rect.Width-3)*fill),rect.Height-3);}
+        internal static RectangleF WebTemperatureBounds(Rectangle host,int column){return new RectangleF(host.Left+(column==0?7:115),host.Top+17,99,43);}
+        internal static Rectangle WebVioletBounds {get{return new Rectangle(171,152,138,149);}}
+        internal static Rectangle WebFocusBounds(bool dense){return dense?new Rectangle(182,57,116,93):new Rectangle(182,94,116,56);}
+        internal static Rectangle WebSourceBounds {get{return new Rectangle(174,304,132,16);}}
+        internal static Rectangle WebVioletTarget(Dictionary<string,object> config){return Values.Text(config,"mode")=="live_mini"?new Rectangle(178,165,124,134):WebVioletBounds;}
         private void DrawWebTemperature(Graphics g,string value,RectangleF bounds){
-            using(var large=new Font("Segoe UI",42,FontStyle.Bold,GraphicsUnit.Pixel))using(var fit=new Font("Segoe UI",34,FontStyle.Bold,GraphicsUnit.Pixel))using(var unit=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))using(var brush=new SolidBrush(White)){
-                if(!value.EndsWith("°C",StringComparison.Ordinal)){g.DrawString(value,large,brush,bounds.Left,bounds.Top,StringFormat.GenericTypographic);return;}
-                string number=value.Substring(0,value.Length-2);float suffix=g.MeasureString("°C",unit,1000,StringFormat.GenericTypographic).Width;
-                Font font=g.MeasureString(number,large,1000,StringFormat.GenericTypographic).Width+suffix+1<=bounds.Width?large:fit;
-                float width=g.MeasureString(number,font,1000,StringFormat.GenericTypographic).Width;
+            using(var large=new Font("Segoe UI",40,FontStyle.Bold,GraphicsUnit.Pixel))using(var fit=new Font("Segoe UI",32,FontStyle.Bold,GraphicsUnit.Pixel))using(var unit=new Font("Segoe UI",20,FontStyle.Bold,GraphicsUnit.Pixel))using(var brush=new SolidBrush(White)){
+                if(!value.EndsWith("°C",StringComparison.Ordinal)){g.DrawString(value,large,brush,bounds.Left,bounds.Top,StringFormat.GenericTypographic);return;}string number=value.Substring(0,value.Length-2);if(number.Length>2)bounds.Y+=4;Font font=number.Length>2?fit:large;float width=g.MeasureString(number,font,1000,StringFormat.GenericTypographic).Width;
                 g.DrawString(number,font,brush,bounds.Left,bounds.Top,StringFormat.GenericTypographic);g.DrawString("°C",unit,brush,bounds.Left+width+1,bounds.Top+(font.Size-unit.Size)*.8f,StringFormat.GenericTypographic);
             }
         }
         private void WebBorder(Graphics g,Rectangle rect,Color color,float width){using(var pen=new Pen(color,width)){pen.LineJoin=LineJoin.Round;g.DrawLines(pen,WebBorderPath(rect));}}
-        // All attachment lines continue behind the original opaque avatar.
-        private static readonly PointF VioletBackAnchor=new PointF(240,288);
-        private static PointF[] ProjectHubRoute(WebCard card){
-            PointF port;
-            if(card.Bounds.Left<240&&card.Bounds.Right>240){port=new PointF(240,card.Bounds.Bottom);}
-            else {
-                bool left=card.Bounds.Right<=240;
-                float y=Math.Max(card.Bounds.Top+12,Math.Min(card.Bounds.Bottom-12,288));
-                port=new PointF(left?card.Bounds.Right:card.Bounds.Left,y);
-            }
-            return new[]{port,VioletBackAnchor};
+        // Association spokes are visual membership, never new telemetry/control edges.
+        private static readonly PointF VioletBackAnchor=new PointF(240,245);
+        private static PointF[] ProjectHubRoute(WebCard card){bool left=card.Bounds.Right<=240;float y=card.Bounds.Top+Math.Min(20,card.Bounds.Height/2);return new[]{new PointF(left?card.Bounds.Right:card.Bounds.Left,y),new PointF(left?180:300,y),new PointF(left?224:256,y<232?211:271),VioletBackAnchor};}
+        internal static PointF[] WebModelHubRoute(string host){bool left=host=="local";return new[]{new PointF(left?123:353,322),new PointF(left?123:353,318),new PointF(left?172:308,318),new PointF(left?172:308,296),new PointF(left?210:270,296),VioletBackAnchor};}
+        internal static PointF[] WebModelHostRoute(string host){float x=host=="local"?123:353;return new[]{new PointF(x,358),new PointF(x,370)};}
+        private void DrawWebElectric(Graphics g,PointF[] path,Color color,double time,int seed,bool moving,float width=3,float strength=1)
+        {
+            if(path.Length<2)return;using(var halo=new Pen(Color.FromArgb((int)(30*strength),color),width+4))g.DrawLines(halo,path);using(var pen=new Pen(Color.FromArgb((int)(210*strength),color),moving?width:1))g.DrawLines(pen,path);if(!moving)return;
+            double length=WebPathLength(path);if(length<=0)return;int arcs=webTrafficDensity>1.5?3:2,tick=(int)(time*14);
+            for(int n=0;n<arcs;n++){double head=(time*170+n*(length+40)/arcs+seed*37)%(length+40)-40,start=Math.Max(0,head),end=Math.Min(length,head+36);if(end<=start)continue;var points=new PointF[10];for(int j=0;j<points.Length;j++){double d=start+(end-start)*j/9;var point=PathPoint(path,d);var before=PathPoint(path,Math.Max(0,d-.2));var after=PathPoint(path,Math.Min(length,d+.2));double dx=after.X-before.X,dy=after.Y-before.Y,norm=Math.Sqrt(dx*dx+dy*dy),jitter=j==0||j==9?0:Math.Sin((j*17+tick*11+n*19+seed*7)*1.371)*2.5;if(norm<.001)norm=1;points[j]=new PointF(point.X-(float)(dy/norm*jitter),point.Y+(float)(dx/norm*jitter));}Color core=color==WebOrange?Color.FromArgb(255,244,217):Color.FromArgb(237,253,255);using(var pen=new Pen(Color.FromArgb((int)(175*strength),color),3))g.DrawLines(pen,points);using(var pen=new Pen(Color.FromArgb((int)(235*strength),core),.8f))g.DrawLines(pen,points);}
         }
         private static bool WebSegmentEntersCard(PointF a,PointF b,Rectangle rect){
             double enter=0,exit=1;double[] origin={a.X,a.Y},delta={b.X-a.X,b.Y-a.Y},minimum={rect.Left+.05,rect.Top+.05},maximum={rect.Right-.05,rect.Bottom-.05};
@@ -940,33 +1170,25 @@ namespace InterlinkedMaster
             return enter<=exit;
         }
         private static PointF[] ProjectHubRouteAvoiding(WebCard card,List<WebCard> cards){
-            var direct=ProjectHubRoute(card);bool blocked=false;int lowest=0;
-            foreach(var badge in cards){if(!badge.Badge)continue;lowest=Math.Max(lowest,badge.Bounds.Bottom);if(WebSegmentEntersCard(direct[0],direct[1],badge.Bounds))blocked=true;}
-            if(!blocked)return direct;
-            // The four-pixel gutters separate all side cards from the central
-            // source summaries. Bend below the last summary, then join the
-            // same visible hub port; no layout or relationship is changed.
-            float gutter=card.Bounds.Left<240?164:316,elbow=Math.Max(lowest+8,178);
-            return new[]{direct[0],new PointF(gutter,direct[0].Y),new PointF(gutter,elbow),direct[1]};
+            var direct=ProjectHubRoute(card);bool blocked=false;WebCard focus=null;
+            foreach(var obstacle in cards){if(object.ReferenceEquals(obstacle,card))continue;for(int i=1;i<direct.Length;i++)if(WebSegmentEntersCard(direct[i-1],direct[i],obstacle.Bounds)){blocked=true;if(obstacle.Role=="FOCUS")focus=obstacle;break;}}
+            if(!blocked)return direct;bool left=card.Bounds.Right<=240;
+            if(focus!=null){float gutter=left?176:304,below=focus.Bounds.Bottom+4;return new[]{direct[0],new PointF(gutter,direct[0].Y),new PointF(gutter,below),new PointF(left?224:256,211),VioletBackAnchor};}
+            float outside=left?172:308;return new[]{direct[0],new PointF(outside,direct[0].Y),new PointF(outside,296),new PointF(left?210:270,296),VioletBackAnchor};
         }
-        private void DrawWebProjectAssociations(Graphics g,List<WebCard> cards,double time){
-            // One visible membership spoke per project; never a control/traffic assertion.
-            var drawn=new HashSet<string>();foreach(var card in cards){
-                if(card.Role!="PROJECT"||card.Badge||!drawn.Add(card.GroupId))continue;
-                PointF[] path=ProjectHubRouteAvoiding(card,cards);Color color=WebFlash(card.Status,time);
-                using(var halo=new Pen(Color.FromArgb(35,color),6))g.DrawLines(halo,path);
-                using(var pen=new Pen(color,2))g.DrawLines(pen,path);
-                if(WebMoving(card.Status))WebParticles(g,path,time,color,17+card.Bounds.Top);
-            }
-        }
+        private void DrawWebProjectAssociations(Graphics g,List<WebCard> cards,double time){var drawn=new HashSet<string>();int projects=cards.FindAll(delegate(WebCard card){return card.Role=="PROJECT";}).Count;var focus=cards.Find(delegate(WebCard card){return card.Role=="FOCUS";});foreach(var card in cards){if(card.Role!="PROJECT"||!drawn.Add(card.GroupId))continue;bool selected=focus!=null&&focus.GroupId==card.GroupId;DrawWebElectric(g,ProjectHubRouteAvoiding(card,cards),WebBlue,time,card.Bounds.Top,WebMoving(card.Status),selected?3:projects>6?1.4f:1.8f,selected?1:projects>6?.36f:.56f);}}
         private void DrawVioletWeb(Graphics g,Dictionary<string,object> state,Dictionary<string,object> config,double time)
         {
-            WebBorder(g,new Rectangle(8,8,464,464),WebPurple,3);
-            using(var heading=new Font("Segoe UI",23,FontStyle.Bold,GraphicsUnit.Pixel))WebText(g,"THIS-MACHINE RUNS VIOLET",heading,WebLilac,new RectangleF(20,16,443,32));
-            var scene=BuildWebScene(state,config,time);var cards=LayoutWeb(scene,time);
-            var saved=g.Save();g.SetClip(new Rectangle(12,49,456,301));DrawWebProjectAssociations(g,cards,time);DrawWebLinks(g,cards,scene,state,time);DrawViolet(g,state,config,time,new Rectangle(166,187,148,160));foreach(var card in cards)DrawWebCard(g,card,time);g.Restore(saved);
-            if(scene.Groups.Count==0){string label=scene.ActivityAvailable&&!scene.Partial?"NO ACTIVE WORK":"ACTIVITY UNAVAILABLE";Text(g,label,webMeta,Dim,new RectangleF(144,161,192,18),StringAlignment.Center);}
-            DrawWebResources(g,state);
+            WebBorder(g,new Rectangle(8,10,464,462),WebPurple,2);using(var heading=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))WebText(g,"THIS-MACHINE RUNS VIOLET",heading,WebHeadingColor(time),new RectangleF(24,18,385,28));
+            var scene=BuildWebScene(state,config,time);UpdateWebTraffic(scene,time);var cards=LayoutWeb(scene,time);var modelCards=LayoutWebModels(scene,WebModelRoster(state),time);cards.AddRange(modelCards);foreach(var model in modelCards)foreach(var node in scene.Nodes)if(node.Kind=="reviewer"&&model.Nodes.Contains(node.Id))foreach(var card in cards)if(card.Role=="PROJECT")card.Nodes.Remove(node.Id);
+            string observation=Values.Bool(state,"demo")?"DEMO":!SnapshotFresh(state)?"DATA STALE":scene.Partial||scene.Omitted>0?"PARTIAL":"";if(observation.Length>0)Text(g,observation,webMeta,Dim,new RectangleF(393,21,69,21),StringAlignment.Far);
+            var saved=g.Save();g.SetClip(new Rectangle(10,48,460,320));DrawWebProjectAssociations(g,cards,time);DrawWebLinks(g,cards,scene,state,time);
+            foreach(var model in modelCards)DrawWebElectric(g,WebModelHubRoute(model.Host),WebOrange,time,model.Host=="local"?0:1,WebMoving(model.Status));
+            if(webDensity<2&&scene.Groups.Count>0){using(var counter=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))Text(g,WebWorkload(scene).ToString(CultureInfo.InvariantCulture),counter,White,new RectangleF(182,53,116,30),StringAlignment.Center);Text(g,"TASKS",webMeta,Dim,new RectangleF(182,79,116,13),StringAlignment.Center);}
+            DrawViolet(g,state,config,time,WebVioletTarget(config));foreach(var card in cards)if(!card.Badge)DrawWebCard(g,card,time);foreach(var card in cards)if(card.Badge)DrawWebCard(g,card,time);g.Restore(saved);
+            saved=g.Save();g.SetClip(new Rectangle(10,48,460,322));foreach(var model in modelCards)DrawWebElectric(g,WebModelHostRoute(model.Host),WebOrange,time,model.Host=="local"?0:1,WebMoving(model.Status));g.Restore(saved);
+            if(scene.Groups.Count==0){string label=scene.ActivityAvailable&&!scene.Partial?"NO ACTIVE WORK":"ACTIVITY UNAVAILABLE";Text(g,label,webMeta,Dim,new RectangleF(146,300,188,18),StringAlignment.Center);}
+            DrawWebResources(g,state,time);
         }
         internal Bitmap DrawFrame(Dictionary<string,object> state,Dictionary<string,object> config,double time)
         {
@@ -975,8 +1197,11 @@ namespace InterlinkedMaster
                 g.Clear(Color.Black);g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 bool fresh=SnapshotFresh(state);
                 var projects=Projects(state);int focus=FocusIndex(projects,config,time),page=focus/3*3;
-                bool web=Values.Text(config,"layout","command_deck")=="violet_web";
+                string layout=Values.Text(config,"layout","command_deck");
+                bool web=layout=="violet_web";
+                bool violetFocus=layout=="violet_focus";
                 if(web)DrawVioletWeb(g,state,config,time);
+                else if(violetFocus)DrawVioletFocus(g,state,config,time);
                 else {
                 Border(g,new Rectangle(6,6,468,468),Color.FromArgb(73,36,94));
                 DrawAiDeck(g,state,time);
@@ -993,11 +1218,12 @@ namespace InterlinkedMaster
                 for(int slot=0;slot<3&&page+slot<projects.Count;slot++)DrawWire(g,87+slot*153,fresh?ProjectState(projects[page+slot]):"stale",slot,time);
                 for(int slot=0;slot<3&&page+slot<projects.Count;slot++)DrawRoom(g,projects[page+slot],new Rectangle(18+slot*153,177,138,155),page+slot==focus,time,slot,fresh);
                 }
-                if(!web){var selected=projects[focus];string status=fresh?ProjectState(selected):"stale";Border(g,new Rectangle(18,349,444,42),StateColor(status));
+                if(!web&&!violetFocus){var selected=projects[focus];string status=fresh?ProjectState(selected):"stale";Border(g,new Rectangle(18,349,444,42),StateColor(status));
                 string summary=status=="stale"?"Activity update stale":status=="unknown"?"Status unavailable":status=="test_failed"?"Build/test check failed":status=="waiting"?"Waiting for your input":status=="turn_finished"?"Chat turn finished":Human(StatusLabel(status));
                 string paging=!web&&projects.Count>3?" ["+(page/3+1)+"/"+((projects.Count+2)/3)+"]":"";
                 Text(g,Values.Text(selected,"label",Values.Text(selected,"id"))+" · "+summary+paging,roomFont,SummaryText,new RectangleF(31,358,418,24));
-                var temperatures=Values.Obj(Values.Get(state,"temperatures"));DrawTemperature(g,"CPU",fresh?Values.Obj(Values.Get(temperatures,"cpu")):new Dictionary<string,object>(),new Rectangle(18,410,214,49));DrawTemperature(g,"GPU",fresh?Values.Obj(Values.Get(temperatures,"gpu")):new Dictionary<string,object>(),new Rectangle(248,410,214,49));
+                DrawTemperature(g,"CPU",HostTemperature(state,null,true,"cpu",fresh),new Rectangle(18,410,214,49));
+                DrawTemperature(g,"GPU",HostTemperature(state,null,true,"gpu",fresh),new Rectangle(248,410,214,49));
                 DrawVioletStatus(g,state);}
                 if(Values.Bool(config,"diagnostic")){int x=20+(int)(time*65)%400;using(var brush=new SolidBrush(Lilac))g.FillRectangle(brush,x,466,32,3);Text(g,"TEST FRAME "+sequence,small,White,new RectangleF(16,16,145,20));}
                 else if(Values.Bool(state,"demo"))Text(g,"DEMO",small,Amber,new RectangleF(16,16,70,20));
@@ -1025,9 +1251,9 @@ namespace InterlinkedMaster
             if(active){float x=rect.Left+10+(float)((time*.42+index*.3)%1)*(rect.Width-36);using(var pen=new Pen(Color.FromArgb(239,199,255),1.5f))g.DrawLine(pen,x,rect.Bottom,x+15,rect.Bottom);}
             if(focus)using(var brush=new SolidBrush(color))g.FillRectangle(brush,rect.Left+8,rect.Top+5,3,2);
         }
-        private void DrawTemperature(Graphics g,string label,Dictionary<string,object> sensor,Rectangle rect)
+        private void DrawTemperature(Graphics g,string label,string value,Rectangle rect)
         {
-            Border(g,rect,Color.FromArgb(163,65,223));string value=TemperatureText(sensor);float a=g.MeasureString(label,temperatureLabel,1000,StringFormat.GenericTypographic).Width,b=g.MeasureString(value,temperatureValue,1000,StringFormat.GenericTypographic).Width;
+            Border(g,rect,Color.FromArgb(163,65,223));float a=g.MeasureString(label,temperatureLabel,1000,StringFormat.GenericTypographic).Width,b=g.MeasureString(value,temperatureValue,1000,StringFormat.GenericTypographic).Width;
             float left=rect.Left+(rect.Width-a-b-10)/2;
             using(var brush=new SolidBrush(TemperatureTextColor))g.DrawString(label,temperatureLabel,brush,new PointF(left,rect.Top+10),StringFormat.GenericTypographic);
             using(var brush=new SolidBrush(value=="—"?Dim:Lilac))g.DrawString(value,temperatureValue,brush,new PointF(left+a+10,rect.Top+7),StringFormat.GenericTypographic);
@@ -1049,6 +1275,61 @@ namespace InterlinkedMaster
             if(!SnapshotFresh(state))overall="unknown";
             int row=overall=="failed"?5:overall=="waiting"?6:overall=="working"?7:0,count=row==5?8:6,column=(int)(time*5)%count;
             g.DrawImage(violetAtlas,target,new Rectangle(column*192,row*208,192,208),GraphicsUnit.Pixel);
+        }
+
+        private void DrawVioletFocus(Graphics g,Dictionary<string,object> state,Dictionary<string,object> config,double time)
+        {
+            bool fresh=SnapshotFresh(state);
+            var projects=Projects(state);string overall="unknown";
+            if(fresh){foreach(string priority in new[]{"test_failed","waiting","working"}){foreach(var project in projects)if(ProjectState(project)==priority){overall=priority;break;}if(overall!="unknown")break;}
+            }
+            Border(g,new Rectangle(6,6,468,468),Color.FromArgb(73,36,94));
+            bool demo=Values.Bool(state,"demo");
+            string live=demo?"DEMO":fresh?"LIVE":"STALE";
+            Text(g,"VIOLET FOCUS",roomFont,Lilac,new RectangleF(92,16,200,24));
+            Text(g,live,small,demo?Amber:fresh?Green:Dim,new RectangleF(306,16,162,24),StringAlignment.Far);
+            DrawViolet(g,state,config,time,new Rectangle(148,44,184,204));
+            string heading=fresh?StatusLabel(overall):"STALE";
+            Text(g,heading,detail,StateColor(fresh?overall:"unknown"),new RectangleF(24,254,232,34));
+            int active=0;foreach(var project in projects)if(ProjectState(project)=="working")active++;
+            string summary=fresh?(active>0?active+(active==1?" project active":" projects active"):"No active work"):"No live activity";
+            Text(g,summary,small,fresh?RoomText:Dim,new RectangleF(262,254,198,34));
+            DrawFocusProjects(g,projects,fresh);
+            DrawFocusResources(g,state,fresh);
+            DrawVioletStatus(g,state);
+        }
+        private void DrawFocusProjects(Graphics g,List<Dictionary<string,object>> projects,bool fresh)
+        {
+            if(projects.Count==0){Text(g,"No active projects",small,fresh?RoomText:Dim,new RectangleF(42,292,286,18));return;}
+            for(int i=0;i<projects.Count&&i<4;i++){
+                var project=projects[i];string status=fresh?ProjectState(project):"stale";
+                Color color=fresh?StateColor(status):Dim;
+                int rowTop=292+i*18;
+                using(var brush=new SolidBrush(color))g.FillRectangle(brush,new Rectangle(28,rowTop+5,6,6));
+                Text(g,Values.Text(project,"label",Values.Text(project,"id")),small,fresh?RoomText:Dim,new RectangleF(42,rowTop,286,18));
+                Text(g,Human(StatusLabel(status)),small,color,new RectangleF(338,rowTop,118,18),StringAlignment.Far);
+            }
+        }
+        private void DrawFocusResources(Graphics g,Dictionary<string,object> state,bool fresh)
+        {
+            var display=Values.Obj(Values.Get(state,"coolerDisplay"));var resources=fresh?Values.Rows(Values.Get(display,"resources")):new List<Dictionary<string,object>>();
+            for(int index=0;index<2;index++){
+                string host=index==0?"local":"msi";
+                var row=resources.Find(delegate(Dictionary<string,object> item){return Values.Text(item,"id")==host;})??new Dictionary<string,object>();
+                string cpuText=HostTemperature(state,row,host=="local","cpu",fresh),gpuText=HostTemperature(state,row,host=="local","gpu",fresh);
+                double? load=fresh?WebMetric(Values.Obj(Values.Get(row,"gpuLoad")),100):null;
+                double? used=fresh?WebMetric(Values.Obj(Values.Get(row,"vramUsed")),1125899906842624.0d):null;
+                double? total=fresh?WebMetric(Values.Obj(Values.Get(row,"vramTotal")),1125899906842624.0d):null;
+                int x=index==0?18:248;int w=index==0?222:224;
+                using(var brush=new SolidBrush(Color.FromArgb(24,12,30)))g.FillRectangle(brush,new Rectangle(x,416,w,48));
+                Border(g,new Rectangle(x,416,w,48),Color.FromArgb(90,48,120));
+                Text(g,host=="local"?"THIS-MACHINE":"MSI",small,Color.FromArgb(190,140,235),new RectangleF(x+4,417,w-8,14),StringAlignment.Center);
+                Text(g,"CPU "+cpuText+"   GPU "+gpuText,small,RoomText,new RectangleF(x+4,431,w-8,15));
+                string loadText=load.HasValue?load.Value.ToString("0",CultureInfo.InvariantCulture)+"%":"\u2014";
+                bool valid=used.HasValue&&total.HasValue&&total.Value>0&&used.Value<=total.Value;
+                string vram=valid?(used.Value/1073741824.0d).ToString("0.#",CultureInfo.InvariantCulture)+"/"+(total.Value/1073741824.0d).ToString("0.#",CultureInfo.InvariantCulture)+"GB":"\u2014";
+                Text(g,"LOAD "+loadText+"   VRAM "+vram,small,Dim,new RectangleF(x+4,446,w-8,16));
+            }
         }
 
         [StructLayout(LayoutKind.Sequential)]private struct RECT{internal int Left,Top,Right,Bottom;}
@@ -1216,19 +1497,56 @@ namespace InterlinkedMaster
             }return 0;
         }
         private static Dictionary<string,object> MissingSensor(){return new Dictionary<string,object>{{"value",null},{"unit","C"},{"status","unavailable"}};}
+        private static string SensorPublisherIdentity()
+        {
+            var publishers=Process.GetProcessesByName("HWINFO");
+            if(publishers.Length==0)return null;
+            try{
+                var identities=new List<string>();
+                foreach(var process in publishers){
+                    identities.Add(process.Id.ToString(CultureInfo.InvariantCulture)+"/"+process.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture));
+                }
+                identities.Sort(StringComparer.Ordinal);
+                return string.Join(",",identities.ToArray());
+            }catch(InvalidOperationException){return null;} // Exited while taking the process snapshot.
+            catch(System.ComponentModel.Win32Exception){return string.Empty;} // A present elevated publisher can deny StartTime. Reverify each read.
+            finally{foreach(var process in publishers)process.Dispose();}
+        }
+        internal delegate int SensorRead(long position,byte[] buffer,int offset,int count);
+        internal static int StableSensorLength(SensorRead read,byte[] first,byte[] second,Action betweenReads,Func<bool> cancelled)
+        {
+            const int chunk=4096;
+            if(first.Length==0||first.Length!=second.Length)throw new ArgumentException("Sensor buffers must have matching bounds.");
+            for(int offset=0;offset<first.Length;offset+=chunk){
+                if(cancelled())return -1;
+                int count=Math.Min(chunk,first.Length-offset);
+                if(read(offset,first,offset,count)!=count)throw new EndOfStreamException();
+                int end=Array.IndexOf(first,(byte)0,offset,count);
+                if(end<0)continue;
+                betweenReads();
+                if(cancelled())return -1;
+                int required=end+1;
+                if(read(0,second,0,required)!=required)throw new EndOfStreamException();
+                for(int index=0;index<required;index++)if(first[index]!=second[index])return -1;
+                return end;
+            }
+            throw new InvalidDataException("Sensor text is not terminated.");
+        }
         private Dictionary<string,object> ReadSensors(Func<bool> cancelled)
         {
             var result=new Dictionary<string,object>{{"cpu",MissingSensor()},{"gpu",MissingSensor()},{"status","unavailable"},{"observedAt",DateTime.UtcNow.ToString("o")}};
             try {
                 if(cancelled()||!running)return null;
-                var publishers=Process.GetProcessesByName("HWINFO");bool exists=publishers.Length>0;foreach(var process in publishers)process.Dispose();if(!exists)throw new IOException("Sensor publisher is not running.");
-                ValidateHelperPins(true);
+                if(!samplePins.TryAcquire(Settings(),SensorPublisherIdentity))throw new IOException("Sensor publisher or reviewed sensor pins unavailable.");
                 if(cancelled()||!running)return null;
                 byte[] first=sensorFirst,second=sensorSecond;
-                using(var sensorMap=MemoryMappedFile.OpenExisting("shareMemory_SysInfo",MemoryMappedFileRights.Read))using(var sensorView=sensorMap.CreateViewAccessor(0,1048576,MemoryMappedFileAccess.Read)){sensorView.ReadArray(0,first,0,first.Length);Thread.Sleep(2);sensorView.ReadArray(0,second,0,second.Length);}
-                int length=Array.IndexOf(first,(byte)0);if(length<0)throw new InvalidDataException("Sensor text is not terminated.");
-                int secondLength=Array.IndexOf(second,(byte)0);if(length!=secondLength)throw new InvalidDataException("Sensor sample changed during read.");
-                for(int i=0;i<length;i++)if(first[i]!=second[i])throw new InvalidDataException("Sensor sample changed during read.");
+                int length;
+                using(var sensorMap=MemoryMappedFile.OpenExisting("shareMemory_SysInfo",MemoryMappedFileRights.Read))
+                using(var sensorView=sensorMap.CreateViewAccessor(0,first.Length,MemoryMappedFileAccess.Read)){
+                    length=StableSensorLength(sensorView.ReadArray<byte>,first,second,delegate{Thread.Sleep(2);},cancelled);
+                }
+                // The sampler retains the prior immutable reading and its original expiry on a torn read.
+                if(length<0)return null;
                 string text=Encoding.ASCII.GetString(first,0,length);if(!text.StartsWith("HWi32_GetNumberOfDetectedSensors:\n",StringComparison.Ordinal))throw new InvalidDataException("Unrecognized vendor sensor format.");
                 string hash;using(var sha=SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(first,0,length));
                 if(hash!=sensorHash){sensorHash=hash;sensorChanged=DateTime.UtcNow;}
@@ -1238,7 +1556,7 @@ namespace InterlinkedMaster
                 foreach(var group in groups){string name=group.Key.ToLowerInvariant();bool isCpu=name.StartsWith("cpu [#0]:")&&name.Contains("enhanced"),isGpu=name.StartsWith("gpu [#0]:");if(!isCpu&&!isGpu)continue;
                     foreach(var sensor in Values.Rows(group.Value))foreach(var pair in sensor){var reading=Values.Obj(pair.Value);if(Values.Text(reading,"type")!="temperature")continue;if((isCpu&&pair.Key=="CPU (Tctl/Tdie)")||(isGpu&&pair.Key=="GPU Temperature")){
                         double value;if(!double.TryParse(Values.Text(reading,"value"),NumberStyles.Float,CultureInfo.InvariantCulture,out value)||double.IsNaN(value)||double.IsInfinity(value)||value<0||value>=150)continue;
-                        var item=new Dictionary<string,object>{{"value",value},{"unit","C"},{"status","live"},{"label",pair.Key},{"source","Vendor sensor publisher"},{"observedAt",DateTime.UtcNow.ToString("o")}};if(isCpu)cpu=item;else gpu=item;
+                        var item=new Dictionary<string,object>{{"value",value},{"unit","C"},{"status","live"},{"label",pair.Key},{"source","Vendor sensor publisher"},{"observedAt",sensorChanged.ToString("o")}};if(isCpu)cpu=item;else gpu=item;
                     }}
                 }
                 if(cpu!=null)result["cpu"]=cpu;if(gpu!=null)result["gpu"]=gpu;result["status"]=cpu!=null&&gpu!=null?"live":"partial";
@@ -1317,7 +1635,7 @@ namespace InterlinkedMaster {
   internal static VioletAnimationAssets FromAssembly(){using(var stream=typeof(VioletAnimationAssets).Assembly.GetManifestResourceStream(ResourceName))return stream==null?null:Load(stream);}
   internal int Count {get{return sequences.Count;}}
   internal int FrameCount(string id){return sequences[id].Count;}
-  internal int FrameIndex(string id,int tick){var seq=sequences[id];tick=Math.Max(0,tick);return seq.Once?Math.Min(tick,seq.Count-1):tick%seq.Count;}
+  internal double FrameIndex(string id,double tick){var seq=sequences[id];tick=Math.Max(0,tick);return seq.Once?Math.Min(tick,seq.Count-1):tick%seq.Count;}
   private static void FindTape(Key key){
    int w=192,h=208;bool[] good=new bool[w*h],seen=new bool[w*h];for(int y=126;y<198;y++)for(int x=8;x<184;x++){var c=key.Image.GetPixel(x,y);good[y*w+x]=c.A>=180&&c.R<72&&c.G<72&&c.B<72;}
    List<int> best=new List<int>();var queue=new Queue<int>();for(int y=126;y<198;y++)for(int x=8;x<184;x++){int start=y*w+x;if(!good[start]||seen[start])continue;var component=new List<int>();seen[start]=true;queue.Enqueue(start);
@@ -1345,14 +1663,57 @@ namespace InterlinkedMaster {
    }catch{matte.Dispose();throw;}
   }
   private sealed class Pose {internal Key Key;internal double X,Y,Angle,Scale;}
-  private static Pose At(Sequence seq,int frame){int first=frame/seq.Interval,sub=frame%seq.Interval,second=(first+1)%seq.Keys.Length;double t=(double)sub/seq.Interval;if(seq.Once&&first==seq.Keys.Length-1){second=first;t=0;}var a=seq.Keys[first];var b=seq.Keys[second];var key=seq.Keys[t<.5?first:second];return new Pose{Key=key,X=a.X+(b.X-a.X)*t,Y=a.Y+(b.Y-a.Y)*t,Angle=a.Angle+(b.Angle-a.Angle)*t,Scale=(a.Width+(b.Width-a.Width)*t)/key.Width};}
+  // Monotone cubic Hermite interpolation for equally spaced keys. Adjacent
+  // segments share a tangent, with zero velocity at a reversal or held pose.
+  private static double Tangent(double incoming,double outgoing){
+   if(incoming*outgoing<=0)return 0;
+   return 2*incoming*outgoing/(incoming+outgoing);
+  }
+  internal static double InterpolatePose(double previous,double start,double end,double next,double fraction){
+   if(fraction==1)return end;
+   double delta=end-start;
+   double enter=Tangent(start-previous,delta),leave=Tangent(delta,next-end);
+   return start+fraction*(enter+fraction*((3*delta-2*enter-leave)+fraction*(enter+leave-2*delta)));
+  }
+  private static Key KeyAt(Sequence seq,int index){
+   int count=seq.Keys.Length;
+   return seq.Keys[seq.Once?Math.Max(0,Math.Min(index,count-1)):(index+count)%count];
+  }
+  private static Pose At(Sequence seq,double frame){
+   int first=(int)(frame/seq.Interval);
+   double fraction=(frame-first*seq.Interval)/seq.Interval;
+   var previous=KeyAt(seq,first-1);var start=seq.Keys[first];
+   var end=KeyAt(seq,first+1);var next=KeyAt(seq,first+2);
+   var key=fraction<.5?start:end;
+   return new Pose{
+    Key=key,
+    X=InterpolatePose(previous.X,start.X,end.X,next.X,fraction),
+    Y=InterpolatePose(previous.Y,start.Y,end.Y,next.Y,fraction),
+    Angle=InterpolatePose(previous.Angle,start.Angle,end.Angle,next.Angle,fraction),
+    Scale=InterpolatePose(previous.Width,start.Width,end.Width,next.Width,fraction)/key.Width
+   };
+  }
   private static PointF Transform(Pose p,double x,double y,Rectangle target){double dx=x-p.Key.X,dy=y-p.Key.Y,angle=p.Angle-p.Key.Angle,cos=Math.Cos(angle),sin=Math.Sin(angle);double sx=p.X+p.Scale*(dx*cos-dy*sin),sy=p.Y+p.Scale*(dx*sin+dy*cos);return new PointF((float)(target.Left+sx*target.Width/192.0),(float)(target.Top+sy*target.Height/208.0));}
-  private static void DrawPose(Graphics g,Bitmap image,Pose pose,Rectangle target){var points=new[]{Transform(pose,0,0,target),Transform(pose,192,0,target),Transform(pose,0,208,target)};var saved=g.Save();g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.Half;using(var attributes=new ImageAttributes()){attributes.SetWrapMode(WrapMode.TileFlipXY);g.DrawImage(image,points,new RectangleF(0,0,192,208),GraphicsUnit.Pixel,attributes);}g.Restore(saved);}
-  internal void Draw(Graphics g,string id,int tick,Rectangle target){var seq=sequences[id];var pose=At(seq,FrameIndex(id,tick));DrawPose(g,pose.Key.Matte,pose,target);DrawPose(g,pose.Key.Image,pose,target);}
+  internal void Draw(Graphics g,string id,double tick,Rectangle target){
+   var pose=At(sequences[id],FrameIndex(id,tick));
+   var points=new[]{Transform(pose,0,0,target),Transform(pose,192,0,target),Transform(pose,0,208,target)};
+   var bounds=new RectangleF(0,0,192,208);var saved=g.Save();
+   try{
+    g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.Half;
+    using(var attributes=new ImageAttributes()){
+     attributes.SetWrapMode(WrapMode.TileFlipXY);
+     g.DrawImage(pose.Key.Matte,points,bounds,GraphicsUnit.Pixel,attributes);
+     g.DrawImage(pose.Key.Image,points,bounds,GraphicsUnit.Pixel,attributes);
+    }
+   }finally{g.Restore(saved);}
+  }
   public void Dispose(){foreach(var sequence in sequences.Values)foreach(var key in sequence.Keys)if(key!=null){if(key.Image!=null)key.Image.Dispose();if(key.Matte!=null)key.Matte.Dispose();}sequences.Clear();}
  }
 
- internal sealed class VioletAnimationSelection {internal string Animation,Source;internal double Started;internal int Tick(double time){return Math.Max(0,(int)Math.Floor(Math.Max(0,time-Started)*30+0.000001));}}
+ internal sealed class VioletAnimationSelection {
+  internal string Animation,Source;internal double Started;
+  internal double Tick(double time){return Math.Max(0,time-Started)*30;}
+ }
  internal sealed class VioletAnimationSelector {
   private sealed class Terminal {internal string Identity,Animation;internal DateTime When;internal int Rank;}
   private readonly Dictionary<string,DateTime> consumed=new Dictionary<string,DateTime>();private readonly Queue<string> order=new Queue<string>();private DateTime consumedThrough=DateTime.MinValue;
@@ -1405,7 +1766,12 @@ namespace InterlinkedMaster {
     if(active!=null)return new VioletAnimationSelection{Animation=active.Animation,Source=active.Identity,Started=time-(now-active.When).TotalSeconds};
    }
    if(rank==99){chosen=complete?"new_resting":"legacy_neutral";chosenSource=complete?"verified-idle":"unknown";}
-   if(chosen!=loop||chosenSource!=source){loop=chosen;source=chosenSource;loopStarted=time;}return new VioletAnimationSelection{Animation=chosen,Source=chosenSource,Started=loopStarted};
+   // A different worker can report the same ongoing activity. Voice sessions
+   // and individual reconnect attempts retain their source-specific starts.
+   bool sourceTimed=chosen=="new_reconnecting"||chosen=="new_listening"||chosen=="new_speaking";
+   if(chosen!=loop||(sourceTimed&&chosenSource!=source))loopStarted=time;
+   loop=chosen;source=chosenSource;
+   return new VioletAnimationSelection{Animation=loop,Source=source,Started=loopStarted};
   }
   internal int ConsumedCount {get{return consumed.Count;}}
  }

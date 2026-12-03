@@ -26,20 +26,62 @@ Use an absent or empty output folder. `-VioletAtlas` is mandatory and must ident
 
 ## MASTER command deck
 
-The cooler supports two selectable layouts while retaining the approved Violet
+The cooler supports three selectable layouts while retaining the approved Violet
 artwork, focused-detail strip and independent temperature readouts. Command Deck
 adds local/MSI model lanes to the existing project stations. Violet Web keeps
 Violet central under **THIS-MACHINE RUNS VIOLET** and shows current work on one
-overview: detailed branches for one or two active projects, compact project
-cards for three through six, and named status/count cards for seven through
-twelve. Surviving cards retain their slots; a density increase is immediate and
+overview: named chat branches for one or two active projects, compact named
+chat rows for three through six, and named project status/count cards with an
+expanded central chat roster for seven through twelve. Each fresh registered
+project's active chats are considered; selection does not restrict the scene to
+one chat per project. Crowded cases keep explicit chat/subagent and overflow
+counts rather than claiming every title fits simultaneously. Surviving cards
+retain their slots; a density increase is immediate and
 a decrease waits eight stable seconds. There are no overflow pages, historical
-alert counts, unused loaded models, or stale activity cards.
-Unassigned Assistant, Buddy, calibration, bridge and Codex activity stays in
-source-labelled central badges. These badges count logical tasks, deduplicating
+alert counts or stale activity cards. Violet Focus keeps the approved Violet prominent in a dark field with restrained violet accents, one line of current activity, four compact project rows, and separate THIS-MACHINE and MSI resource cards. Unassigned Assistant, Buddy, calibration, bridge and Codex activity stays in a
+small rotating source-labelled summary below Violet, with explicit overflow.
+The summary counts logical tasks, deduplicating
 their worker/model/call records, and never consume a project slot or change its
 density mode. Shared physical model identity does not transfer one project's
 activity state or request count to another project.
+
+A separate host-labelled model roster uses the existing fresh AI observations:
+**Loaded** means resident in the runtime, **Queued** means an observed request
+waiting to start, **Working** means an observed inference request, and
+**Reviewing** requires an executing reviewer request. Residency, GPU use and
+aggregate host counts never imply inference. Human review-required output is
+not an executing reviewer. Shared models deduplicate by host and digest;
+mixed running/reviewing/queued counts remain separate. Compact host/model cards
+retain a stable prioritized model identity and show explicit overflow for other
+models; urgent requests take priority over loaded-only entries. All retained
+identities remain in the bounded roster even when their names cannot fit at
+once. Long display names shorten
+or ellipsize (the custom RNJ-1 INTERLINKED tag uses `RNJ-1 IL`).
+Loaded/Queued borders stay stationary; only Working/Reviewing carry particles.
+This roster creates no project, control or inference links, and never changes
+project density or initiates inventory refresh. When present, project cards
+compact above the roster while the original Violet and resource cards remain
+fixed. Orange electrical association spokes join model cards to their machine
+panels and converge behind Violet's original artwork. These visual associations
+do not add a telemetry edge, establish Violet control or imply an inference
+request. Missing/stale observations disappear through the existing freshness
+rules. Long-running calls retain their observed state only while their parent
+flow is freshly observed.
+
+Run `Test-ModelRoster.ps1 -OutputDirectory <fresh-private-fixture>` for the
+focused native contract, pixel-motion and 480 × 480 render checks. Optional
+`-AnimationResource <reviewed-private-bin>` and `-VioletAtlas <approved-atlas>`
+exercise the existing artwork; no worker service, model, sensor or USB operation
+is started. These synthetic previews are separate from installed acceptance.
+
+`Test-VioletWebPolish.ps1 -OutputDirectory <fresh-private-fixture>` checks the
+approved chat layouts, retained identities and density transitions, completion
+boundaries, observed task intensity, status-particle confinement and proportional
+GPU/VRAM bars. Optional `-VioletAtlas` and `-AnimationResource` use reviewed
+original assets for actual native 480 x 480 previews. The fixtures do not acquire
+USB, start inference, refresh model inventory or change installed state. Native
+render timings and a preview's encoded 30 FPS are separate from physical panel
+cadence and human readability acceptance.
 
 Confirmed assignment, parent, model and bridge relationships create activity
 links. Each active project also has the approved visual association line to
@@ -48,21 +90,30 @@ Project lines leave marked card-border ports and converge behind Violet's
 opaque artwork, which draws over their endpoints without a surrounding box.
 Routes use exterior gutters when unassigned badges obstruct a direct spoke.
 Codex and Assistant work never acquire inferred local review-model connections.
-Working/reviewing web borders and active links carry denser binary particles
-at 55 pixels per second, with short trails and a restrained glow. The original
-approved atlas is preserved. Queued cards remain stationary; a completed worker
+Working/reviewing web borders and active links carry binary particles with short
+trails and a restrained glow. Observed logical work scales their speed and
+density up to 150 pixels per second and the approved 1.8 density ceiling;
+duplicate worker/model/call representations do not increase the task count.
+Travel phase remains continuous as intensity changes, and shallow rows limit
+particle crowding to protect names. The original approved atlas is preserved.
+Queued cards remain stationary; a completed worker
 model also stays stationary while its independent reviewer runs. Yellow input
-and red failure cues pulse slowly until a fresh source clears them. A green
-finished-activity cue lasts three seconds from its immutable source transition;
+and red failure cues pulse slowly with border-local status sparks until a fresh
+source clears them. A green finished-activity cue and completion sparks last
+three seconds from the immutable source transition;
 polling or result retrieval cannot replay it or imply that checks passed.
 
 The reviewed 30 FPS character package is embedded in the worker executable,
 without adding installed artwork files or changing the original atlas. Fourteen
 sequences retain their durations and variable frame counts. The native compositor
-moves coherent original poses at 30 Hz and switches expressions discretely,
-avoiding optical-flow blends across eyes and printed lettering. A matching
+moves each original pose using the elapsed render time. Position, tilt and
+scale follow a smooth curve through the authored keys, including the loop
+boundary. Expressions switch discretely to keep eyes and lettering sharp.
+A handoff between workers reporting the same activity continues the current
+pose cycle. A change in activity starts the corresponding animation. A matching
 silhouette matte hides the project-line endpoints beneath Violet without a box.
-The same player serves both layouts; calibrated live-mini capture stays separate.
+The same player serves all three layouts; calibrated live-mini capture stays separate
+and retains its complete image within the clear central capture region.
 Missing or invalid embedded resources retain the original-atlas fallback.
 
 Selection uses fresh observed work, model requests and independent review, with
@@ -88,12 +139,18 @@ guarded desktop publication and exact protected startup-binding review.
 The private worker-only `coolerDisplay` enrichment supplies bounded active-chat
 display names and per-host resource records; transcript text, paths, prompts and
 credentials are excluded. Long chat names wrap to two lines and ellipsize. The
-two fixed resource cards retain 42-pixel CPU/GPU temperature numerals (34 for
-three digits), smaller units, a small GPU-load bar and VRAM used/total for
-THIS-MACHINE and MSI. VRAM text has clearance above the bottom card border.
+two fixed resource cards occupy y370 through y464, retaining large CPU/GPU
+temperature numerals, smaller units, GPU-load bars and VRAM used/total for
+THIS-MACHINE and MSI. Both machine headings are centered and share the main
+heading's slow white-to-pink pulse. GPU-load and VRAM bars carry numerical
+percentages, with identical value/bar/percentage columns across both hosts.
+Valid zero values have empty fills; unavailable values use dashes and no fill.
+VRAM text has clearance above the bottom card border.
 Each field expires independently
 after five seconds; missing readings are dashes, never old values or zero. The
-outer frame and resource cards have no particle/attention animation. Empty
+outer frame, resource meters and resource card borders have no particle or
+attention animation. The heading color pulse does not change resource freshness
+or imply machine activity. Empty
 confirmed coverage says **NO ACTIVE WORK**; unavailable or partial activity
 coverage says **ACTIVITY UNAVAILABLE**. These distinctions do not stop otherwise
 fresh independent resource readings. The layout setting remains independent of
@@ -111,9 +168,13 @@ update of any protected automatic-startup bindings.
 
 MASTER shows project activity separately from evidenced project health, with an exact 480 × 480 cooler-frame preview. Rendering and USB transfers run in `INTERLINKED.Master.Worker.exe`, outside the workflow-owning Python service. Its private input carries bounded JSON snapshots/settings; its output carries length-prefixed JPEGs. Status and sensor messages use its separate diagnostic pipe. A worker failure cannot complete, save, release or terminate a project operation.
 
-The cooler uses the reviewed Matrix layout: the original approved Violet atlas is centered above three stations, each with one aggregate activity figure. Status-colored binary streams surround active wires and figures; stale/unknown stations have no active flow. The compact detail strip follows the focused project, prioritizing current check failures before input requests. Additional registered projects page in groups of three around that focus. Chat turn completion is labeled separately from build/test check results. The real attention queue supplies the review count; missing observations remain unavailable. Temperatures use fresh verified independent readings, with adjacent large CPU/GPU labels and values. A snapshot older than fifteen seconds neutralizes project status and hides temperature values.
+The cooler uses the reviewed Matrix layout: the original approved Violet atlas is centered above three stations, each with one aggregate activity figure. Status-colored binary streams surround active wires and figures; stale/unknown stations have no active flow. The compact detail strip follows the focused project, prioritizing current check failures before input requests. Additional registered projects page in groups of three around that focus. Chat turn completion is labeled separately from build/test check results. The real attention queue supplies the review count; missing observations remain unavailable. Temperatures use fresh verified independent readings, with adjacent large CPU/GPU labels and values. A project snapshot older than fifteen seconds clears project activity. Independently sampled local CPU and GPU temperatures remain visible through their own five-second expiry.
+
+The native temperature sampler keeps verified vendor files open for the publisher lifetime and reads the shared-memory payload twice through its terminator. A torn read preserves the preceding sample until its original expiry. A new publisher or changed pins require fresh verification.
 
 The renderer also shows observed working subagents: a total below the source and alert text to Violet's right, and a compact `SUBS` count above each project's existing figure. Counts use numerical values without a question-mark suffix; `—` means unavailable, not zero. Partial coverage remains in the underlying status and desktop hover/source explanation. The total covers all registered projects, including later pages. Counts do not change activity, build/test evidence, attention priority or the approved artwork. A stale whole snapshot hides all counts. The desktop MASTER panel shows the same summaries and explains their source under **Source & evidence**. This addition requires a newly sealed app/worker publication; source fixtures do not update the installed display.
+
+Violet Focus renders the same approved Violet on a dark field with restrained violet accents. A top band carries the title and a LIVE, DEMO or STALE pill. Below the Violet, one line states the current activity. Four registered project rows follow, each with a status dot, short project name and compact status. This-MACHINE and MSI resource cards sit at the bottom with the same CPU/GPU numerals, GPU-load bars and VRAM used/total. A snapshot older than fifteen seconds clears project status and backend-fed readings. Fresh local temperatures still update from the native sampler. Expired fields show a dash.
 
 For a renderer-only update, `../deployment/Publish-Interlinked-Cooler.ps1` verifies the existing installed baseline and a complete reviewed baseline plan: 26 files for v5, 28 for v6, 29 for v7, 32 for v8 or 35 for v9, but permits changes only to the worker executable and its matching desktop seal. It preserves the GUI version, approved atlas, launchers and dependencies, retains exact backups, and reuses the full publisher's session/process/ownership guards, including Stats. It never bypasses a held lock or migrates the GUI. The broader desktop publisher remains responsible for GUI/configuration releases.
 

@@ -30,14 +30,16 @@ from urllib.parse import parse_qs, urlsplit
 import uuid
 import webbrowser
 
-MAGIX_SHA='2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9'
+MAGIX_SHA='f3e16d492e2d801ea820fd2d71a7e7613dd71176edd74e92f2d1f0971c8088cf'
+PREVIOUS_FETCH_LAUNCHER_SHA='2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9'
+LEGACY_CONTEXT_LAUNCHER_SHA='2ecea86d60f182e1e0d96e182ccc0dbe3d92af25f7f6e65a5f17cc3eaf589023'
 BASE_SHA='973753cc6e3104f49a31a8a627f17d1b0a8044b2c5a621d6c2726d4f11bf8643'
 INDEX_SHA='bccb71983d23a3baa88926aca4d14fe6ce95d003e46e1d3d696350e47b746a83'
 CLIENT_SEAL_SHA='117fae5878f268778f32cda9ff4cbab2641ed6b8f06d2b9ee9cfd42fa810dfb6'
 LEGACY_CLIENT_PINS=('362517385124df2ad6d55363fc0b39d072b4378c11e3f468b1bfebf8bc21f3fc','0650ab24e8d6b36ff2bd139408fcb565009e7f66d2952bec5dc91742dd7ae63f','c60fb2559a90a2301aa3d741c1d2e676e5ed90559fb40a63e27ef83d75f697aa')
 KIT=Path(r'C:\Users\Jude\Documents\MSI-Project-Library')
 CACHE=Path(r'C:\Users\Jude\AppData\Local\ProjectLibrary\Cache')
-STATIC={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
+STATIC={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/ai_context.js':('ai_context.js','text/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
 ACTIONS={'open','save','verify','release','recover'}
 MAX_BODY=16*1024
 PROMPT='Type DONE after MAGIX closes (or CANCEL STARTUP): '
@@ -305,6 +307,16 @@ def demo_runtime(state):
         projects.append(dict(id=project,name=name,bytes=int(size*1024**3),files=120+i*43,entryPoints=[dict(path='Drive_C/Users/example/Documents/'+name+'.MVP',kind='project'),dict(path='Drive_C/Users/example/Documents/'+name+'_BAK0.MV_',kind='recovery')],warnings=['Synthetic preview. No personal files, media or applications are accessed.'],notes=[],demoHealth=status))
     return Runtime(Path(__file__).parent,Path(__file__).parent/'NO_REAL_CACHE',state,Path(__file__).parent/'web',dict(projects=projects,catalogPublishedUtc='Synthetic design preview'),demo=True)
 
+def reviewed_base_sha(client_seal_sha, launcher_sha):
+    generations = {
+        CLIENT_SEAL_SHA: ((MAGIX_SHA, PREVIOUS_FETCH_LAUNCHER_SHA), BASE_SHA),
+        LEGACY_CLIENT_PINS[0]: ((LEGACY_CLIENT_PINS[1], LEGACY_CONTEXT_LAUNCHER_SHA), LEGACY_CLIENT_PINS[2]),
+    }
+    need(client_seal_sha in generations, 'Reviewed client seal differs.')
+    launchers, base_sha = generations[client_seal_sha]
+    need(launcher_sha in launchers, 'Reviewed dependency differs: magix_projects.py')
+    return base_sha
+
 def production_runtime():
     need(os.name=='nt' and os.environ.get('COMPUTERNAME','').casefold()=='this-machine','Run this kit locally on THIS-MACHINE, or use --demo for a synthetic preview.')
     need(not ctypes.windll.shell32.IsUserAnAdmin(),'Run as your normal account, without administrator mode.')
@@ -319,16 +331,16 @@ def production_runtime():
     expected.update({'interlinked_ai.py','interlinked_ai_node.py','interlinked_ai_workspaces.py'})
     expected.update({'interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py'})
     expected.update({'interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py'})
-    need(seal.get('format')=='interlinked-gui-checksums-v10' and set(seal.get('files',{}))==expected,'GUI seal is missing or incomplete.')
+    expected.update({'interlinked_ai_context.py','web/ai_context.js'})
+    need(seal.get('format') == 'interlinked-gui-checksums-v11' and set(seal.get('files',{}))==expected,'GUI seal is missing or incomplete.')
     for rel,sha in seal['files'].items():
         path=ordinary(app/rel);need(digest(path)==sha,'GUI file differs: '+rel)
     client=ordinary(KIT/'Project-Library-Client')
     seal_path=ordinary(client/'HELPER-CHECKSUMS.json')
     actual_seal=digest(seal_path)
-    generations={CLIENT_SEAL_SHA:(MAGIX_SHA,BASE_SHA),LEGACY_CLIENT_PINS[0]:LEGACY_CLIENT_PINS[1:]}
-    need(actual_seal in generations,'Reviewed client seal differs.')
-    launcher_sha,base_sha=generations[actual_seal]
-    for name,sha in (('magix_projects.py',launcher_sha),('magix_workspace.py',base_sha),('MAGIX-All-Projects-Index.json',INDEX_SHA)):
+    launcher_sha=digest(ordinary(KIT/'magix_projects.py'))
+    base_sha=reviewed_base_sha(actual_seal, launcher_sha)
+    for name,sha in (('magix_workspace.py',base_sha),('MAGIX-All-Projects-Index.json',INDEX_SHA)):
         need(digest(ordinary(KIT/name))==sha,'Reviewed dependency differs: '+name)
     index=read_json(KIT/'MAGIX-All-Projects-Index.json',2*1024*1024)
     need(len(index.get('projects',[]))==43,'Unexpected reviewed project index.')
@@ -696,15 +708,21 @@ class Server(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def log_message(self,*args):pass # no token, payload or private path request logging
-    def respond(self,code,value,mime='application/json; charset=utf-8'):
+    def respond(self,code,value,mime='application/json; charset=utf-8',headers=()):
         data=value if isinstance(value,bytes) else json.dumps(value,ensure_ascii=False).encode('utf-8')
-        self.send_response(code);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)))
+        self.send_response(code)
+        if code != 304:
+            self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)))
+        for key, header_value in headers:
+            self.send_header(key,header_value)
         self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY')
         self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-        self.end_headers()
-        try:self.wfile.write(data)
-        except (BrokenPipeError,ConnectionResetError):pass
+        try:
+            self.end_headers()
+            if data:self.wfile.write(data)
+        except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):
+            self.close_connection=True
     def gate(self,api=False,write=False):
         need(self.headers.get('Host')==self.server.host,'Unexpected Host.')
         # The public static shell contains no catalog/state. Browser extension
@@ -753,9 +771,16 @@ class Handler(BaseHTTPRequestHandler):
                 need(set(query)=={'scope'} and len(query['scope'])==1,'Choose one configuration scope.')
                 self.respond(200,self.server.configuration(query['scope'][0]).history())
             elif path=='/api/master/frame' and not parsed.query:
-                picture=self.server.master.frame()
-                if picture:self.respond(200,picture,'image/jpeg')
-                else:self.respond(503,dict(error='MASTER preview is not available yet.'))
+                picture,sequence,observed=self.server.master.preview_frame()
+                if not picture:
+                    self.respond(503,dict(error='MASTER preview is not available yet.'))
+                else:
+                    tag=f'"{sequence}"'
+                    headers=(('ETag',tag),('X-INTERLINKED-Frame-Observed-At',observed))
+                    if self.headers.get('If-None-Match')==tag:
+                        self.respond(304,b'',headers=headers)
+                    else:
+                        self.respond(200,picture,'image/jpeg',headers=headers)
             elif path=='/api/catalog' and not parsed.query:self.respond(200,self.server.controller.catalog())
             elif path=='/api/stats':
                 query=parse_qs(parsed.query,strict_parsing=True)
@@ -830,7 +855,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,OSError,json.JSONDecodeError,KeyError,TypeError,RuntimeError) as exc:
             error=dict(error=str(exc))
             if hasattr(exc,'current'):error.update(code='CONFIGURATION_CONFLICT',current=exc.current)
-            self.respond(409,error)
+            # Some refusals happen before the request body has been read.
+            # A persistent connection cannot parse another request after that.
+            self.respond(409,error,headers=(('Connection','close'),))
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

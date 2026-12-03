@@ -222,7 +222,7 @@ class DisplayTests(unittest.TestCase):
 
     def assert_collector_cannot_starve_watchdog(self, blocked):
         entered=threading.Event();release=threading.Event();cancelled=threading.Event()
-        def refresh():
+        def refresh(**_):
             entered.set()
             if blocked:release.wait(5)
             else:raise OSError('Fixture snapshot write failed')
@@ -251,6 +251,127 @@ class DisplayTests(unittest.TestCase):
     def test_failing_collector_does_not_skip_connection_watchdog(self):
         self.assert_collector_cannot_starve_watchdog(False)
 
+    def test_bridge_retry_coalesces_updates_while_native_delivery_continues(self):
+        entered, release, allow_recovery = threading.Event(), threading.Event(), threading.Event()
+        attempted = []
+        original = m.write_json
+        def writer(path, value):
+            if path != self.service.feed / 'snapshot.json':
+                return original(path, value)
+            attempted.append(value['violet']['message'])
+            if len(attempted) == 1:
+                entered.set()
+                release.wait(5)
+                raise PermissionError('Synthetic bridge file temporarily unavailable')
+            allow_recovery.wait(5)
+            original(path, value)
+        self.service._worker = SimpleNamespace(poll=lambda: None)
+        with patch.object(m, 'write_json', side_effect=writer):
+            try:
+                for sample in ('first', 'middle', 'newest'):
+                    violet = dict(self.service._state['violet'], message=sample)
+                    with patch.object(self.service, '_violet', return_value=violet):
+                        self.service.refresh(collect_git=False, wait_for_export=False)
+                    if sample == 'first':
+                        first_generation = self.service._bridge.generation
+                    self.assertEqual(self.service.pending_snapshot['snapshot']['violet']['message'], sample)
+                    self.assertTrue(entered.wait(1))
+            finally:
+                release.set()
+            try:
+                self.service._bridge.wait_for_attempt(first_generation)
+                health = self.service.state()['bridgeExport']
+                self.assertEqual((health['status'], health['consecutiveFailures']), ('retrying', 1))
+                self.assertEqual(self.service.event_errors, 0)
+            finally:
+                allow_recovery.set()
+            bridge = self.service._bridge
+            with bridge.condition:
+                self.assertTrue(bridge.condition.wait_for(lambda: bridge.attempted == bridge.generation, 3))
+            self.assertEqual(attempted, ['first', 'newest'])
+            self.assertEqual(m.bridge_snapshot(self.service.feed)['violet']['message'], 'newest')
+            health = self.service.state()['bridgeExport']
+            self.assertEqual((health['status'], health['consecutiveFailures']), ('available', 0))
+            self.assertIsNotNone(health['lastSuccessAt'])
+
+    def test_configuration_contention_defers_reconnect_until_same_revision_verified(self):
+        self.stream()
+        self.fail()
+        serial = self.service._request_serial
+        other = m.master_configuration(self.service.runtime, self.service.root)
+        with other.guarded():
+            self.service.refresh(collect_git=False)
+            self.assertTrue(self.service._recovery_armed)
+            self.assertFalse(self.service._recovery_suspended)
+            self.service._display_tick(106)
+            self.assertEqual(self.service._request_serial, serial)
+        # Recovery can reverify the file itself even if collection is stalled.
+        self.service._display_tick(108)
+        self.assertEqual(self.service._request_serial, serial+1)
+        self.assertEqual(self.service.state()['display']['status'], 'reconnecting')
+
+    def test_retry_directly_verifies_settings_without_waiting_for_collector(self):
+        self.stream()
+        self.fail()
+        other = m.master_configuration(self.service.runtime, self.service.root)
+        current = other.status()
+        current['value']['settings']['fps'] = 5
+        other.save(current['value'], expected_revision=current['revision'])
+        with patch.object(self.service, '_ensure_worker') as ensure:
+            self.service._display_tick(106)
+            ensure.assert_not_called()
+        self.assertTrue(self.service._recovery_suspended)
+        self.assertFalse(self.service._recovery_armed)
+
+    def test_settings_read_does_not_hold_the_frame_lock(self):
+        original = self.service.configuration.status
+        def checked():
+            self.assertFalse(self.service.lock._is_owned())
+            return original()
+        with patch.object(self.service.configuration, 'status', side_effect=checked):
+            self.service.state()
+            self.service.refresh(collect_git=False)
+
+    def test_retry_rechecks_deadline_after_slow_configuration_read(self):
+        for verification in (1, 2):
+            with self.subTest(verification=verification):
+                self.stream()
+                self.fail()
+                self.service._recovery_until = 110
+                clock = [106]
+                reads = []
+                status = self.service.configuration.status
+                def delayed_status():
+                    reads.append(True)
+                    if len(reads) == verification:
+                        clock[0] = 111
+                    return status()
+                with patch.object(self.service.configuration, 'status', side_effect=delayed_status), \
+                        patch.object(m.time, 'monotonic', side_effect=lambda: clock[0]):
+                    self.service._display_tick()
+                self.assertEqual(self.service._state['display']['errorCode'], 'recovery_exhausted')
+                self.assertFalse(list(self.service.commands)[-1]['connect'])
+                self.report(112, displayStatus='disconnected', connected=False, cleanupComplete=True)
+
+    def test_busy_startup_validation_defers_only_within_original_window(self):
+        self.service._auto_start_until = 200
+        self.service._auto_sensor_until = 0
+        checks = iter((None, True, None, True, True))
+        def consent():
+            self.assertFalse(self.service.lock._is_owned())
+            return next(checks)
+        with patch.object(self.service, '_automatic_startup_allowed', side_effect=consent):
+            self.service._automatic_startup_tick(100)
+            self.assertFalse(self.service.commands)
+            self.service._automatic_startup_tick(101)
+            self.assertFalse(self.service.commands)
+            self.assertFalse(self.service._connect_intent)
+            self.assertEqual(self.service._auto_connect_until, 161)
+            self.service._automatic_startup_tick(107)
+            self.assertEqual(len(self.service.commands), 1)
+            self.assertTrue(self.service.commands[0]['connect'])
+            self.assertEqual(self.service._auto_connect_until, 161)
+
     def test_ai_summary_is_collected_outside_master_lock_and_fails_closed(self):
         calls=[]
         def summary():
@@ -267,8 +388,9 @@ class DisplayTests(unittest.TestCase):
 
     def test_layout_defaults_and_allowlist(self):
         self.assertEqual(self.service._worker_settings()['layout'],'command_deck')
-        self.service.settings(dict(layout='violet_web',expectedRevision=self.service.state()['settingsRevision']))
-        self.assertEqual(self.service._worker_settings()['layout'],'violet_web')
+        for layout in ('violet_web','violet_focus'):
+            self.service.settings(dict(layout=layout,expectedRevision=self.service.state()['settingsRevision']))
+            self.assertEqual(self.service._worker_settings()['layout'],layout)
         with self.assertRaises(ValueError):self.service._validate_settings(dict(layout='unknown'))
 
     def test_nonretryable_failure_ends_startup_window_without_another_acquisition(self):

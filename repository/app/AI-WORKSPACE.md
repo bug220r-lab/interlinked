@@ -14,10 +14,13 @@ continuations and worker steps retain their assignment. Worker reviewers use a
 distinct digest and the highest qualified quality.
 
 Fast selects the shortest estimated completion among profiles scoring at least
-90/100 and passing critical checks. Balanced uses the same floor and stays within
-three points of the highest quality. Best quality ranks quality before expected
-completion. Queue, observed residency, measured loading and input size contribute
-to estimates. Small capability fixtures remain a labelled limited-evidence fallback
+90/100 and passing critical checks. Balanced chooses the fastest qualified profile
+within three points of the highest measured quality. Best quality ranks quality
+before expected completion. All modes require critical checks; only Fast adds the
+90/100 floor. Queue, fresh post-classifier residency, measured loading, input size
+and measured output length contribute to estimates. Unknown residency and older
+wall-time evidence are explicitly limited estimates. Small capability fixtures
+remain a labelled limited-evidence fallback
 when task profiles are missing; they do not qualify a model for a project role.
 
 Private `ai/routing-evidence.json` uses `interlinked-routing-evidence-v2` with
@@ -49,6 +52,13 @@ from installed protocol support and live model-quality acceptance.
 
 Auto worker selection returns a durable pending task identity before inference.
 Buddy v2 Auto receipts permit a pending model; v1 manual histories remain readable.
+Assistant accepts an optional per-message `requestId`; exact retries return the
+recorded decision and transcript prefix, while changed arguments under one ID
+are rejected. Pending intent and selection are saved before inference, and
+restart recovery retains uncertain work without automatically repeating it.
+The UI retains an unacknowledged request ID across retries and page reloads.
+Auto conversations retain bounded inference history across mode/model changes;
+switching between Auto and an exact manual model starts a separate identity.
 Routing and runtime timings are separate metadata, never added to tool messages.
 No first-token timing is claimed by these non-streaming interfaces.
 
@@ -67,6 +77,13 @@ No first-token timing is claimed by these non-streaming interfaces.
 4. Review the retained diff, checks and independent model review. Apply requires the
    exact result fingerprint and unchanged source baseline. Collection acquires the
    existing workflow/cache locks. Saving to MSI remains the existing separate action.
+
+Worker file reads accept character offsets and limits, returning explicit pages
+with total characters, nextOffset and the source SHA-256. File lists and searches
+also expose continuation offsets. Tool messages remain complete, bounded JSON;
+check previews report truncation and retain full-log sizes and hashes through
+bridge results. Continue pages and verify the same source hash before treating
+a file as fully read. These pages still consume the assignment context budget.
 
 The second reviewer must have a different model digest. If unavailable the result
 stays review pending. Check commands execute only from profiles reviewed on their
@@ -149,8 +166,13 @@ restart. A local response or synthetic task does not establish actual Dot access
 
 ## Remote worker recovery and state reads
 
-New MSI assignments require the advertised `workerOperationRecoveryV1` node
-capability before transferring source. Each prepare/start RPC identity and exact
+New MSI assignments require the advertised `workerOperationRecoveryV1` and
+`workerTextPagingV1` node capabilities before transferring source. The latter
+confirms complete paged tool results and retained check-log metadata. Auto
+execution stays local when the paired MSI node lacks that capability; manual
+MSI execution explains that the companion needs a reviewed update. MSI model
+inference remains available independently of worker execution.
+Each prepare/start RPC identity and exact
 payload fingerprint is durable before dispatch; node-side effect registration
 is atomic with its correlation receipt. A lost response remains recovery required.
 Explicit Reconcile only queries the original effect; it does not resume a worker,

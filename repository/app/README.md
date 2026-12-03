@@ -1,10 +1,12 @@
 # INTERLINKED interface and local service
 
-The current source requires the exact twenty-six-member v10 GUI seal, including
-the AI workspace, restricted local AI plugin transport, and five history modules.
+The current source requires the exact twenty-eight-member v11 GUI seal, including
+the AI workspace, restricted local AI plugin transport, five history modules,
+and the context-profile Python and web companions.
 The v7 seal described below is historical baseline evidence. See
 [AI workspace operations and acceptance](AI-WORKSPACE.md) and
-[history operations](HISTORY.md). Source verification and a GitHub push do not
+[history operations](HISTORY.md), and [model context profiles](AI-CONTEXT.md).
+Source verification and a GitHub push do not
 install this version or migrate existing private state.
 
 This standard-library Python service wraps the unchanged reviewed MAGIX CLI. It binds only to `127.0.0.1`. The [WebView2 desktop host](../desktop/README.md) starts it with `--desktop`, receives its private startup URL through a captured pipe, and displays the existing interface in its own window. `INTERLINKED.cmd` launches the desktop host. `INTERLINKED-Browser.cmd` preserves the previous browser/service-window entry point for explicit fallback use; keep that service window open during work.
@@ -59,8 +61,15 @@ Cooler preferences add an independent `layout` choice: `command_deck` (the
 default for both new and existing settings) or `violet_web`. The Violet image
 source remains `dashboard` or the separately calibrated `live_mini`. Both layouts
 use the same native 480 × 480 frames for the desktop preview and physical output.
-The deck retains project stations and adds bounded local/MSI model activity; the
-web pages through loaded/busy models, individual observed agents and projects.
+The deck retains project stations and adds bounded local/MSI model activity.
+Violet Web uses active-only project clusters without project paging: named chat
+branches in sparse views, compact chat rows for three through six projects, and
+project summaries with a central chat roster for seven through twelve. Explicit
+counts disclose overflow when every chat title cannot fit at once. Host-labelled
+model cards distinguish Loaded, Queued, Working and Reviewing from the same
+cached observations; residency alone never animates a request. Fixed machine
+cards use aligned GPU-load/VRAM bars and numeric percentages. Display rendering
+does not change model, job, sensor or project ownership.
 
 AI observations are metadata only. Model request/response pulses, assigned worker
 and reviewer stages, result readiness and first bridge-result retrieval have
@@ -81,9 +90,11 @@ separately; neither measures optical panel refresh.
 
 MASTER adds the project command deck and the exact 480 × 480 cooler-frame preview. Its passive collector never starts a project job or acquires a project/workflow lease. The separate native worker renders and encodes frames independently of window visibility. It retains one latest frame, drops obsolete snapshots, and starts without LCD ownership. **Connect display** requests the cooler. A separately installed, hash-bound automatic-startup opt-in can also make bounded connection attempts after verified local startup; capture remains disabled. The separate optional setup described in the desktop notes explicitly manages only its reviewed competing TRCC startup task; ordinary MASTER settings never change that task. Production worker executable/configuration and vendor dependencies must match their reviewed private seals. HTTP settings cannot provide executable paths, disable pins or launch project actions.
 
-`GET /api/master/state`, `GET /api/master/frame`, `GET /api/master/settings`, `POST /api/master/settings` and `POST /api/master/display` reuse the per-run token, exact Host and origin checks. Frame responses are private JPEGs with `no-store`; no frame or a stopped worker returns503. A corrupt MASTER configuration produces an explicit unavailable MASTER service while the library APIs remain usable. Display failures cannot finish, save or release projects.
+`GET /api/master/state`, `GET /api/master/frame`, `GET /api/master/settings`, `POST /api/master/settings` and `POST /api/master/display` reuse the per-run token, exact Host and origin checks. A frame response carries a private JPEG, a sequence ETag, its observation time and `no-store`. A matching conditional request returns 304. An unavailable preview returns 503. A corrupt MASTER configuration produces an explicit unavailable MASTER service while the library APIs remain usable. Display failures cannot finish, save or release projects.
 
 Settings/project registrations live in owned `INTERLINKED-GUI-State/master`, outside managed caches and Git. The default Git roots derive from the Windows profile: `OneDrive/Documents/ED-IT Buddy`, `Documents/Codex/MW5-MOD/Source` and `Documents/Codex/INTERLINKED`. MW5 activity also matches its parent project folder. Additional ordinary local project roots can be registered in MASTER. Private helper pins stay in server-only `master/device.json`.
+
+The desktop reports native render FPS, acknowledged USB delivery FPS and distinct WebView paints per second. The visible preview requests the latest JPEG on browser animation ticks at the saved frame rate, up to 30 FPS. It skips missed slots, keeps at most one decode in progress and pauses when hidden. A stalled request times out after two seconds. The worker receives fresh snapshots independently of the on-disk bridge export.
 
 The display preference is a target rate: 5, 10, 15 or 30 FPS. New settings default to 30; an existing saved lower rate is preserved. The native worker uses maximum GDI+ JPEG quality and independent frame-ready USB delivery. Requested FPS is not an optical refresh claim. Diagnostic 20/45/60 values are not accepted by normal application settings. A source change does not update the installed package or existing preferences.
 
@@ -200,13 +211,24 @@ Run configuration, MASTER/HTTP, web-interface and tray fixtures in fresh private
 
 The native worker receives a separate allowlisted `coolerDisplay` enrichment.
 It is absent from MASTER state, persisted lifecycle snapshots and plugin exports.
-Active registered-project session IDs may resolve a visible Codex chat name
-through a read-only exact-ID metadata query, cached in memory for ten seconds
-and bounded to 64 names of 160 cleaned characters. The supported desktop schema
-stores the visible name in `threads.name`; its legacy `title` column can contain
-the initial prompt and is deliberately never read. Missing, archived, locked or
-changed-schema metadata falls back to **CODEX CHAT**. Message, preview, rollout
-and transcript fields are never consulted. Name changes cannot renew activity.
+In Violet Web, **PARTIAL** describes activity coverage. It appears when any
+registered project has gone three minutes without an observed Codex session,
+when a feed reports incomplete activity, or when lifecycle records were lost
+or omitted. A quiet project can keep the badge visible while active cards
+continue to update. Hardware readings expire independently.
+
+Violet looks up the visible Codex name (`threads.name`) for each observed,
+active chat in a registered project. An unnamed subagent uses the last task
+name in its Codex agent path, such as **Check sensors** for
+`/root/check_sensors`, or its assigned nickname. When the lookup yields no
+name, the card shows **Chat** or **Agent** with six characters from its display
+ID. The same card keeps that ID across refreshes.
+
+The read-only lookup uses exact thread IDs and caches up to 64 names of 160
+cleaned characters for ten seconds. A Codex rename can appear on the next
+refresh after the cache expires. Message text, previews, rollouts and the
+legacy prompt-bearing `title` field are excluded. Only lifecycle events
+determine whether the chat is active.
 
 The same private enrichment carries cached per-field hardware readings for
 THIS-MACHINE and MSI. The sampler is separate from model inventory and cooler
@@ -215,6 +237,8 @@ five-second fields remain unavailable. MSI's separately reviewed fixed sensor
 publisher supplies its CPU-package reading; NVIDIA telemetry identifies one GPU
 for temperature, load and VRAM. Installation and real sensor availability are
 separate acceptance checks; see the desktop MSI sensor notes.
+
+After transient MSI connection failures the coordinator delays retries by 2, 4, 8 and at most 16 seconds. It retains each verified value only through its original five-second expiry. A successful poll restores the normal two-second cadence.
 
 Remote telemetry projects each source timestamp onto the receiver's clock using
 the authenticated HTTP Date upper bound and the local request start. This

@@ -72,9 +72,38 @@ class CoolerTitleResolver:
         cleaned = ''.join(' ' if unicodedata.category(c).startswith('C') else c for c in value)
         return ' '.join(cleaned.split())[:160] or None
 
-    def resolve(self, candidates, now=None):
+    @staticmethod
+    def task_label(path):
+        # Codex task paths use /root/task[/nested_task]. Only the final
+        # identifier belongs on the display.
+        if not isinstance(path, str) or not re.fullmatch(r'/root(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,63})+', path):
+            return None
+        leaf = path.rsplit('/', 1)[1].replace('_', ' ').replace('-', ' ')
+        label = ' '.join(leaf.split())
+        return label[0].upper() + label[1:]
+
+    def _read_names(self, connection, sessions, child):
+        task_path = nickname = 'NULL'
+        if child:
+            fields = {row[0] for row in connection.execute(
+                "SELECT name FROM pragma_table_info('threads') WHERE name IN ('agent_path','agent_nickname')")}
+            if 'agent_path' in fields:
+                task_path = 'CASE WHEN length(agent_path) <= 512 THEN agent_path END'
+            if 'agent_nickname' in fields:
+                nickname = 'substr(agent_nickname,1,640)'
+        placeholders = ','.join('?' for _ in sessions)
+        # The legacy title column can contain the first prompt. Read only
+        # display metadata, with the two agent fields scoped to observed children.
+        rows = connection.execute(
+            f'SELECT id,substr(name,1,640),updated_at,archived,{task_path},{nickname} '
+            f'FROM threads WHERE id IN ({placeholders})', sessions)
+        for session, name, _, archived, path, nick in rows:
+            if type(archived) is int and archived == 0:
+                yield session, self.title(name) or self.task_label(path) or self.title(nick)
+
+    def resolve(self, candidates, now=None, *, child_nodes=()):
         now = time.monotonic() if now is None else now
-        candidates = {node: session for node, session in list(candidates.items())[:64]
+        candidates = {node: (session, node in child_nodes) for node, session in list(candidates.items())[:64]
                       if isinstance(node, str) and re.fullmatch(r'codex-[a-f0-9]{24}', node)
                       and isinstance(session, str) and ID.fullmatch(session)}
         with self.lock:
@@ -94,21 +123,17 @@ class CoolerTitleResolver:
                     connection = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=.05)
                     deadline = time.monotonic() + .05
                     connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-                    placeholders = ','.join('?' for _ in missing)
-                    # In the desktop's current schema, `name` is the visible
-                    # chat title. The legacy `title` column can contain the
-                    # initial prompt and must never be used as a fallback.
-                    rows = connection.execute('SELECT id,substr(name,1,640),updated_at,archived FROM threads WHERE id IN (' + placeholders + ')', missing)
-                    for session, title, updated, archived in rows:
-                        if session in requested and type(archived) is int and archived == 0:
-                            self.cache[session] = (now + 10, self.title(title))
+                    for child in (False, True):
+                        sessions = [session for session, is_child in missing if is_child == child]
+                        if sessions:
+                            for session, label in self._read_names(connection, sessions, child):
+                                self.cache[session, child] = (now + 10, label)
                 except (OSError, ValueError, sqlite3.Error):
                     pass
                 finally:
                     if connection is not None:
                         connection.close()
-            return {node: self.cache[session][1] for node, session in candidates.items()
-                    if session in self.cache and self.cache[session][1]}
+            return {node: self.cache[key][1] for node, key in candidates.items() if self.cache[key][1]}
 
 
 def timestamp(value):
@@ -1126,6 +1151,81 @@ def safe_restore_master(value, current):
     return proposed
 
 
+class BridgeSnapshotPublisher:
+    """One writer and one replaceable pending snapshot for the on-disk bridge."""
+    def __init__(self, path):
+        self.path = path
+        self.condition = threading.Condition()
+        self.pending = None
+        self.generation = self.attempted = 0
+        self.failures = 0
+        self.last_success = None
+        self.stopped = False
+        self.thread = None
+
+    def submit(self, snapshot):
+        with self.condition:
+            if not self.stopped:
+                self.generation += 1
+                self.pending = (self.generation, snapshot)
+                if self.thread is None:
+                    self.thread = threading.Thread(target=self._run, name='master-bridge-export', daemon=True)
+                    self.thread.start()
+                self.condition.notify_all()
+            return self.generation
+
+    def wait_for_attempt(self, generation):
+        # Explicit refresh callers can read the new bridge file immediately on
+        # a healthy disk. The periodic collector never waits for this writer.
+        with self.condition:
+            self.condition.wait_for(lambda: self.stopped or self.attempted >= generation, timeout=1)
+
+    def health(self):
+        with self.condition:
+            status = 'retrying' if self.failures else 'available' if self.last_success else 'pending'
+            return dict(status=status, consecutiveFailures=self.failures, lastSuccessAt=self.last_success)
+
+    def _run(self):
+        retry_at = 0
+        delay = 1
+        while True:
+            with self.condition:
+                self.condition.wait_for(lambda: self.stopped or self.pending is not None)
+                if self.stopped:
+                    return
+                remaining = retry_at - time.monotonic()
+                if remaining > 0:
+                    self.condition.wait(remaining)
+                    continue
+                generation, snapshot = self.pending
+                self.pending = None
+            try:
+                write_json(self.path, snapshot)
+            except (ValueError, OSError):
+                retry_at = time.monotonic() + delay
+                delay = min(5, 2 * delay)
+            else:
+                retry_at, delay = 0, 1
+            with self.condition:
+                if retry_at:
+                    self.failures = min(65535, self.failures + 1)
+                    if self.pending is None and not self.stopped:
+                        self.pending = generation, snapshot
+                else:
+                    self.failures = 0
+                    self.last_success = utc()
+                self.attempted = generation
+                self.condition.notify_all()
+
+    def close(self):
+        with self.condition:
+            self.stopped = True
+            self.pending = None
+            self.condition.notify_all()
+        if self.thread is not None:
+            self.thread.join(timeout=1)
+
+
 class MasterService:
     def __init__(self, runtime, controller, worker_path=None, violet_asset=None, start=True):
         self.runtime, self.controller = runtime, controller
@@ -1137,6 +1237,7 @@ class MasterService:
         self.worker_start_lock = threading.Lock()
         self.refresh_lock = threading.Lock()
         self.stop = threading.Event()
+        self._bridge = BridgeSnapshotPublisher(self.feed / 'snapshot.json')
         self.wake = threading.Condition()
         self.commands = deque(maxlen=32)
         self.pending_snapshot = None
@@ -1146,6 +1247,7 @@ class MasterService:
         self._voice_activity = CoolerVoiceActivity()
         self.event_errors = 0
         self._frame = b''
+        self._preview_sequence = 0
         self._worker = None
         self._thread = None
         self._maintenance_thread = None
@@ -1197,7 +1299,7 @@ class MasterService:
         self._auto_connect_sent = False
         self._auto_cancel_pending = False
         self._auto_start_next = 0
-        self.refresh(collect_git=False)
+        self.refresh(collect_git=False, wait_for_export=not start)
         if start:
             self._start_worker()
             self._thread = threading.Thread(target=self._loop, name='master-status', daemon=True)
@@ -1214,7 +1316,7 @@ class MasterService:
         result = deepcopy(body)
         if 'mode' in result and result['mode'] not in {'dashboard', 'live_mini'}:
             raise ValueError('Unknown display mode.')
-        if 'layout' in result and result['layout'] not in {'command_deck', 'violet_web'}:
+        if 'layout' in result and result['layout'] not in {'command_deck', 'violet_web', 'violet_focus'}:
             raise ValueError('Unknown cooler layout.')
         if 'fps' in result and (type(result['fps']) is not int or result['fps'] not in (5, 10, 15, 30)):
             raise ValueError('Choose a target of 5, 10, 15 or 30 FPS.')
@@ -1292,36 +1394,42 @@ class MasterService:
         return self.state()
 
     def state(self):
+        return self._observed_state()[0]
+
+    def _observed_state(self):
         with self.lock:
             value = deepcopy(self._state)
             value['settings'] = deepcopy(self._settings)
-            value['settingsRevision'] = self.settings_revision
+            active_revision = self.settings_revision
+            value['settingsRevision'] = active_revision
             value['settingsValid'] = True
             value['lifecyclePreferencesKnown'] = self.lifecycle_preferences_known
-            # Observed configuration and the active renderer are separate. An
-            # external valid revision is visible to editors immediately, while
-            # polls cannot replay its capture/startup choices into runtime.
-            try:
-                current = self.configuration.status()
-                if not current['available']:
-                    raise ValueError('MASTER configuration needs explicit recovery.')
-                if current['revision'] != self.settings_revision:
-                    value['settings'] = deepcopy(current['value']['settings'])
-                    value['settings'].update(captureEnabled=False, captureWindowId=None,
-                        captureWindowBounds=None, captureRect=dict(x=0, y=0, width=240, height=240))
-                    value['settingsRevision'] = current['revision']
-                    value['lifecyclePreferencesKnown'] = False
-                    value['restartRequired'] = True
-                    value['configurationNotice'] = 'Configuration changed outside this active service; review and save or restart before it is active.'
-            except (ValueError, OSError, KeyError, TypeError, json.JSONDecodeError):
-                value['settings'] = {k: deepcopy(v) for k, v in self._settings.items()
-                    if k not in {'background', 'startAtLogin'}}
-                value['settings']['captureEnabled'] = False
-                value.update(settingsRevision=None, settingsValid=False,
-                    lifecyclePreferencesKnown=False, restartRequired=True,
-                    configurationNotice='MASTER configuration is unavailable; existing bytes were preserved.')
             value['eventErrors'] = self.event_errors
-            return value
+        value['bridgeExport'] = self._bridge.health()
+        # The configuration file has its own lock. Frame delivery and worker
+        # acknowledgments can continue while another process writes it.
+        try:
+            current = self.configuration.status()
+            if not current['available']:
+                raise ValueError('MASTER configuration needs explicit recovery.')
+            if current['revision'] != active_revision:
+                value['settings'] = deepcopy(current['value']['settings'])
+                value['settings'].update(captureEnabled=False, captureWindowId=None,
+                    captureWindowBounds=None, captureRect=dict(x=0, y=0, width=240, height=240))
+                value['settingsRevision'] = current['revision']
+                value['lifecyclePreferencesKnown'] = False
+                value['restartRequired'] = True
+                value['configurationNotice'] = 'Configuration changed outside this active service; review and save or restart before it is active.'
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            busy = isinstance(exc, BlockingIOError)
+            value['settings'].pop('background', None)
+            value['settings'].pop('startAtLogin', None)
+            value['settings']['captureEnabled'] = False
+            value.update(settingsRevision=None, settingsValid=False, configurationBusy=busy,
+                lifecyclePreferencesKnown=False, restartRequired=not busy,
+                configurationNotice='Configuration is busy. Waiting to verify its revision.' if busy else
+                    'MASTER configuration is unavailable; existing bytes were preserved.')
+        return value, active_revision
 
     def _configuration_conflict(self, current):
         error = ValueError('MASTER settings changed. Review the current values and submit again.')
@@ -1368,6 +1476,10 @@ class MasterService:
     def frame(self):
         with self.lock:
             return self._frame
+
+    def preview_frame(self):
+        with self.lock:
+            return self._frame, self._preview_sequence, self._state['display'].get('frameObservedAt')
 
     def voice_activity(self, body):
         return self._voice_activity.accept(body)
@@ -1475,7 +1587,7 @@ class MasterService:
                 raise
             return self._request_serial
 
-    def _finish_display_connect(self, request, now=None, automatic=False, raise_errors=False):
+    def _finish_display_connect(self, request, now=None, automatic=False, raise_errors=False, recovery=False):
         """Start outside the state lock; only the reserved request may dispatch."""
         started = time.monotonic()
         now = started if now is None else now
@@ -1489,6 +1601,10 @@ class MasterService:
             if raise_errors:
                 raise
             return
+        if recovery:
+            value, verified_revision = self._observed_state()
+        if automatic:
+            startup_allowed = self._automatic_startup_allowed()
         with self.lock:
             if request != self._request_serial or not self._connect_intent or self.stop.is_set():
                 return
@@ -1496,17 +1612,29 @@ class MasterService:
             # actual elapsed startup time against the original reservation.
             checked_now = now + max(0, time.monotonic() - started)
             if automatic and (not self._auto_start_until or checked_now >= self._auto_start_until
-                    or self._auto_connect_until and checked_now >= self._auto_connect_until or not self._automatic_startup_allowed()):
+                    or self._auto_connect_until and checked_now >= self._auto_connect_until or startup_allowed is False):
                 self._cancel_automatic_startup()
                 return
-            if self._recovery_until and checked_now >= self._recovery_until:
-                self._recovery_armed = False
-                self._connect_intent = False
-                self._cancel_failed_attempt('recovery_exhausted', 'Automatic recovery reached its time limit; choose Retry display.', False, checked_now)
+            if self._expire_recovery(checked_now):
                 return
             if not self._attempt_deadline or checked_now >= self._attempt_deadline:
                 self._cancel_failed_attempt('attempt_timeout', 'The display worker did not finish connecting.', True, checked_now)
                 return
+            if automatic and startup_allowed is None:
+                # The request was reserved, but no USB command was dispatched.
+                self._auto_connect_sent = self._connect_intent = False
+                self._attempt_deadline = 0
+                self._state['display'].update(status='disconnected', desiredConnected=False,
+                    message='Waiting to verify the startup configuration.')
+                return
+            if recovery:
+                if value.get('configurationBusy') and self.settings_revision == verified_revision:
+                    self._attempt_deadline = 0
+                    self._defer_configuration_retry(checked_now)
+                    return
+                if self.settings_revision != verified_revision or not value['settingsValid'] or value.get('restartRequired'):
+                    self._suspend_recovery('MASTER configuration changed; review it before starting another recovery session.')
+                    return
             try:
                 self._send(dict(op='display', connect=True))
             except (OSError, ValueError):
@@ -1595,6 +1723,20 @@ class MasterService:
                 self._frame = b''
                 self._state['display']['frameObservedAt'] = None
 
+    def _expire_recovery(self, now):
+        if not (self._recovery_until and now >= self._recovery_until and self._connect_intent):
+            return False
+        self._recovery_armed = False
+        self._retry_at = self._recovery_until = 0
+        self._connect_intent = False
+        self._cancel_failed_attempt('recovery_exhausted', 'Automatic recovery reached its time limit; choose Retry display.', False, now)
+        return True
+
+    def _defer_configuration_retry(self, now):
+        self._retry_at = min(self._recovery_until, now + 1)
+        self._state['display'].update(status='retry_wait', nextRetryAt=None,
+            message='Waiting to verify the MASTER configuration.')
+
     def _display_tick(self, now=None):
         now = time.monotonic() if now is None else now
         retire = None
@@ -1606,11 +1748,7 @@ class MasterService:
                 self._cleanup_deadline = 0
             else:
                 failure = None
-            if not failure and self._recovery_until and now >= self._recovery_until and self._connect_intent:
-                self._recovery_armed = False
-                self._retry_at = self._recovery_until = 0
-                self._connect_intent = False
-                self._cancel_failed_attempt('recovery_exhausted', 'Automatic recovery reached its time limit; choose Retry display.', False, now)
+            if not failure and self._expire_recovery(now):
                 return
             if not failure and self._attempt_deadline and now >= self._attempt_deadline:
                 self._cancel_failed_attempt('attempt_timeout', 'The display worker did not finish connecting.', True, now)
@@ -1625,8 +1763,7 @@ class MasterService:
             retry = bool(not failure and not self._cleanup_deadline and self._pending_failure is None
                          and self._retry_at and now >= self._retry_at)
             if retry:
-                self._retry_at = 0
-                request = self._request_display(True, now, desired=True, recovery=True, enqueue=False)
+                previous_request = self._request_serial
         if failure:
             try:
                 self._retire_worker(retire)
@@ -1639,7 +1776,26 @@ class MasterService:
                 if failure_request == self._request_serial:
                     self._display_failed(*failure, now=now)
         elif retry:
-            self._finish_display_connect(request, now)
+            # Check the same on-disk revision before acquiring USB again. A busy
+            # writer defers the pending attempt within its original deadline.
+            started = time.monotonic()
+            value, revision = self._observed_state()
+            with self.lock:
+                if (self._request_serial != previous_request or self.settings_revision != revision
+                        or not self._retry_at or not self._connect_intent or self.stop.is_set()):
+                    return
+                checked_now = now + max(0, time.monotonic() - started)
+                if self._expire_recovery(checked_now):
+                    return
+                if value.get('configurationBusy'):
+                    self._defer_configuration_retry(checked_now)
+                    return
+                if not value['settingsValid'] or value.get('restartRequired'):
+                    self._suspend_recovery('MASTER configuration changed; review it before starting another recovery session.')
+                    return
+                self._retry_at = 0
+                request = self._request_display(True, now, desired=True, recovery=True, enqueue=False)
+            self._finish_display_connect(request, checked_now, recovery=True)
 
     def _worker_settings(self):
         with self.lock:
@@ -1768,6 +1924,10 @@ class MasterService:
                     if value['op'] == 'quit':
                         return
         except (BrokenPipeError, OSError, ValueError):
+            try:
+                worker.stdin.close()
+            except (OSError, ValueError):
+                pass  # A failed flush may leave buffered input after worker exit.
             with self.lock:
                 if self._worker is worker and not self.stop.is_set():
                     self._cancel_failed_attempt('command_pipe_failed', 'The display command pipe stopped responding.', True)
@@ -1797,6 +1957,7 @@ class MasterService:
                 with self.lock:
                     if self._worker is worker:
                         self._frame = picture
+                        self._preview_sequence += 1
                         self._state['display']['frameObservedAt'] = utc()
         except (EOFError, OSError, ValueError):
             pass
@@ -1958,10 +2119,12 @@ class MasterService:
         except (OSError, ValueError, KeyError, json.JSONDecodeError):
             return missing
 
-    def refresh(self, collect_git=True):
+    def refresh(self, collect_git=True, wait_for_export=True):
         # Settings handlers and the passive loop share the event model.
         with self.refresh_lock:
-            self._refresh_locked(collect_git)
+            generation = self._refresh_locked(collect_git)
+        if wait_for_export:
+            self._bridge.wait_for_attempt(generation)
 
     def _collect_cooler_display(self, graph, registrations, ai_summary):
         now = time.time()
@@ -1985,7 +2148,14 @@ class MasterService:
             if 0 <= age <= EVENT_TTL and (row.get('status') in ('working', 'waiting') or
                     row.get('status') == 'turn_finished' and age < 3):
                 candidates[node_id] = child
-        titles = {} if self.runtime.demo else self._cooler_titles.resolve(candidates)
+        titles = {}
+        if not self.runtime.demo:
+            children = {node for node in candidates if nodes[node]['kind'] == 'codex_child'}
+            titles = self._cooler_titles.resolve(candidates, child_nodes=children)
+            for node in candidates:
+                if node not in titles:
+                    role = 'Agent' if node in children else 'Chat'
+                    titles[node] = f'{role} {node[-6:].upper()}'
         resources = []
         ai_service = getattr(self, 'ai_service', None)
         if ai_service is not None and hasattr(ai_service, 'cooler_resources'):
@@ -2134,26 +2304,31 @@ class MasterService:
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
             attention = dict(available=False, items=[], pendingCount=0, delivery='Attention queue unavailable')
         cooler_display = self._collect_cooler_display(lifecycle_graph, settings['projects'], ai_summary)
+        violet = self._violet()
         with self.lock:
             self._cooler_display = cooler_display
             self._state.update(utc=utc(), projects=projects, subagents=subagents, lifecycleGraph=lifecycle_graph,
-                               ai=ai_summary, violet=self._violet(), attention=attention)
+                               ai=ai_summary, violet=violet, attention=attention)
             observed = self._state['temperatures'].get('observedAt')
             if observed and time.time() - timestamp(observed) > 5:
                 self._state['temperatures'] = dict(cpu=dict(value=None, unit='C', status='unavailable'), gpu=dict(value=None, unit='C', status='unavailable'), status='stale', observedAt=observed)
-            value = self.state()
-            if not value['settingsValid'] or value.get('restartRequired'):
-                self._suspend_recovery('MASTER configuration changed; review it before starting another recovery session.')
-                value = self.state()
-        export = {k: deepcopy(value[k]) for k in ('format', 'version', 'utc', 'demo', 'projects', 'subagents', 'lifecycleGraph', 'ai', 'violet', 'temperatures', 'attention')}
-        write_json(self.feed / 'snapshot.json', export)
+        value, checked_revision = self._observed_state()
+        with self.lock:
+            if self.settings_revision == checked_revision:
+                if not value.get('configurationBusy') and (not value['settingsValid'] or value.get('restartRequired')):
+                    self._suspend_recovery('MASTER configuration changed; review it before starting another recovery session.')
+                    value['display'] = deepcopy(self._state['display'])
         if self._worker is not None and self._worker.poll() is None:
             self._send(dict(op='snapshot', snapshot=value))
+        export = {k: value[k] for k in ('format', 'version', 'utc', 'demo', 'projects', 'subagents', 'lifecycleGraph', 'ai', 'violet', 'temperatures', 'attention')}
+        return self._bridge.submit(export)
 
     def _automatic_startup_allowed(self):
         if self.runtime.demo:
             return False
         observed = self.state()
+        if observed.get('configurationBusy'):
+            return None
         if not observed['settingsValid'] or not observed['lifecyclePreferencesKnown'] or not observed['settings'].get('startAtLogin'):
             return False
         expected = Path(r'C:\Users\Jude\Documents\MSI-Project-Library')
@@ -2184,17 +2359,29 @@ class MasterService:
         self._auto_connect_sent = False
 
     def _automatic_startup_tick(self, now=None):
-        now = time.monotonic() if now is None else now
+        started = time.monotonic()
+        now = started if now is None else now
         with self.lock:
             if self._auto_cancel_pending:
                 self._cancel_automatic_startup()
                 return
             if not self._auto_start_until:
                 return
-            if (not self._automatic_startup_allowed() or now >= self._auto_start_until
-                    or self._auto_connect_until and now >= self._auto_connect_until
+            previous_request, revision = self._request_serial, self.settings_revision
+        # Reading the configuration lock and both pinned files must leave the
+        # frame pipe and a simultaneous manual disconnect responsive.
+        allowed = self._automatic_startup_allowed()
+        with self.lock:
+            if (self._request_serial != previous_request or self.settings_revision != revision
+                    or not self._auto_start_until or self.stop.is_set()):
+                return
+            checked_now = now + max(0, time.monotonic() - started)
+            if (allowed is False or checked_now >= self._auto_start_until
+                    or self._auto_connect_until and checked_now >= self._auto_connect_until
                     or self._state['display'].get('connected')):
                 self._cancel_automatic_startup()
+                return
+            if allowed is None:
                 return
             # A startup retry cannot supersede an attempt or its cleanup.
             # Maintenance owns the watchdog and recovery deadlines; preserve
@@ -2214,12 +2401,12 @@ class MasterService:
             self._auto_connect_sent = True
             request = self._request_display(True, now, enqueue=False)
             self._state['display']['message'] = 'Connecting the cooler after sign-in'
-        self._finish_display_connect(request, now, automatic=True)
+        self._finish_display_connect(request, checked_now, automatic=True)
 
     def _loop(self):
         while not self.stop.wait(1):
             try:
-                self.refresh()
+                self.refresh(wait_for_export=False)
             except (ValueError, OSError):
                 self.event_errors += 1
 
@@ -2238,6 +2425,7 @@ class MasterService:
 
     def close(self):
         self.stop.set()
+        self._bridge.close()
         self._git_collector.close()
         if self._maintenance_thread is not None:
             self._maintenance_thread.join(timeout=3)
@@ -2306,6 +2494,9 @@ class UnavailableMaster:
 
     def frame(self):
         return b''
+
+    def preview_frame(self):
+        return b'', 0, None
 
     def settings(self, body):
         raise ValueError('MASTER configuration needs review. Existing records have been preserved.')

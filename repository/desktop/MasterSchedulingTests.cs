@@ -173,6 +173,14 @@ namespace InterlinkedMaster
             {
                 SetField(worker,"requestId",2L);SetField(worker,"connectRequested",true);
                 Check((bool)Call(worker,"CurrentRequest",2L),"The current explicit transport request is eligible");
+                SetField(worker,"connected",true);
+                Call(worker,"ReportAcknowledgedFrame",2L,true);
+                Check((string)Field(worker,"displayStatus")=="render_stale","Acknowledged cached picture raises the repeat warning");
+                Call(worker,"ReportAcknowledgedFrame",1L,false);
+                Call(worker,"ReportAcknowledgedFrame",2L,true);
+                Check((string)Field(worker,"displayStatus")=="render_stale","Earlier request and repeated acknowledgments cannot clear the warning");
+                Call(worker,"ReportAcknowledgedFrame",2L,false);
+                Check((string)Field(worker,"displayStatus")=="connected"&&(long)Field(worker,"repeatWarningRequest")==-1,"A new picture acknowledged by the same request clears its repeat warning");
                 Check(!(bool)Call(worker,"CurrentRequest",1L),"A superseded handshake cannot commit a connection");
                 Check(!(bool)Call(worker,"StopRequest",1L)&&(bool)Field(worker,"connectRequested"),"An old transport failure cannot clear a newer Connect");
                 Check((bool)Call(worker,"StopRequest",2L)&&!(bool)Field(worker,"connectRequested"),"The matching failure clears only its own transport intent");

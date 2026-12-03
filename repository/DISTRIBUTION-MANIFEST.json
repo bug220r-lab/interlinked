@@ -1,8 +1,8 @@
 {
   "format": "interlinked-distribution-manifest-v1",
-  "createdUtc": "2026-11-30T19:36:58.231638+00:00",
-  "scope": "Reviewed project hub, MW5, read-only MSI Jobs, MASTER observatory and restricted local Violet bridge, Windows rendering/capture/sensor worker, desktop host and guarded publication; private telemetry, payloads, credentials and binaries excluded. Additive Buddy companion, lock-owner media ingestion and authenticated project work report. Independent Stats workspace, contained native process lifecycle and guarded v6 application publication. Revision-checked settings, separate local recovery histories, MASTER review inbox and lifecycle validity guards. Reviewed cooler rendering and scheduling, observed subagent summaries, exact cooler-only publication and optional fixed-function startup setup. Media inbox project reports distinguish stored, searchable and delivered outcomes; current launcher publication dependency pins advance together while installed startup and sensor pins remain separate. AI workspace v8: local-model calibration/routing, scoped project context, isolated reviewed workers, paired TLS nodes and desktop image/audio/voice controls; private state and runtime payloads excluded. Violet AI v9: durable scoped operations, user-only local IPC and separate stdio plugin; exact model unload ownership and UI confirmation. Buddy AI native read-only facade, captured settings and byte-budget metadata; exact guarded launcher pin migration with retained startup dependencies. Selectable Command Deck and Violet Web cooler layouts, bounded content-free AI observations, confirmed lifecycle graph, fenced USB recovery and explicit delivery evidence. Violet Web polish: active-only stable density layouts, private exact-ID visible-chat metadata, bounded state animations, independent cached per-field hardware telemetry and separately pinned MSI CPU sensor delivery. Remote telemetry projects authenticated server-clock ages conservatively onto the GUI clock without relaxing five-second freshness or changing host clocks. Approved Violet Web visual fidelity: centered sparse composition, visual project association spokes, denser faster web particles and larger resource cards with VRAM padding. Installed visual candidate is frozen separately and excludes retained unfinished USB cleanup work in the checkout. Reviewed owned-helper graceful shutdown, retained cleanup ownership, serialized startup/recovery and numerical subagent count presentation; synthetic checks remain separate from physical acceptance. Approved visible card/hub ports and badge-aware exterior routing preserve native appearance and confirmed traffic semantics. Approved borderless card-to-Violet routes converge beneath opaque artwork, retain badge-aware exterior gutters, and preserve the concurrent installed AI bridge update. MSI CPU-only package-DTS publisher uses a pinned signed IntelMSR module and separately installed signed PawnIO driver; protected exact-hash migration preserves app/node/USB boundaries and the vendor rollback bytes. Prompt-aware Auto picker candidate: shared Balanced/Fast/Best quality routing, exact manual override, fixed classifier profile, durable selections and Buddy compatibility. Project evaluation evidence stays private; source/package checks do not establish installed model-quality acceptance. Reviewed embedded Violet 30 FPS coherent-pose artwork, bounded source-key resources, truthful animation selection and isolated physical acceptance; original atlas and transport retained. History v10: verified folder/ZIP intake, passive adapters, reviewed memories, immutable hybrid indexes, paired MSI replication, local-only client gateway, exact citations and explicit copy handoff. Private archive/dependency payloads stay outside Git; synthetic checks do not imply installed or human retrieval acceptance. November 2 audit repairs: transactional ordered exclusions, durable remote-worker recovery, exact model qualification, display request fencing, owned replica staging and eligibility-safe memory checkpoints. Coordinated UI, log, task, capability, vector, Git, sensor and matte optimizations; matched v10 package dependency validation. Source publication only. Includes the reviewed Fetch, History and desktop startup fixes and their regression coverage.",
-  "previousManifestSha256": "47fc3c87b76df1b5fcf626789abc2e6d7af347a4b0c93624210bfd83abd2d8ae",
+  "createdUtc": "2026-12-03T06:14:58.518841+00:00",
+  "scope": "Reviewed project hub, MW5, read-only MSI Jobs, MASTER observatory and restricted local Violet bridge, Windows rendering/capture/sensor worker, desktop host and guarded publication; private telemetry, payloads, credentials and binaries excluded. Additive Buddy companion, lock-owner media ingestion and authenticated project work report. Independent Stats workspace, contained native process lifecycle and guarded v6 application publication. Revision-checked settings, separate local recovery histories, MASTER review inbox and lifecycle validity guards. Reviewed cooler rendering and scheduling, observed subagent summaries, exact cooler-only publication and optional fixed-function startup setup. Media inbox project reports distinguish stored, searchable and delivered outcomes; current launcher publication dependency pins advance together while installed startup and sensor pins remain separate. AI workspace v8: local-model calibration/routing, scoped project context, isolated reviewed workers, paired TLS nodes and desktop image/audio/voice controls; private state and runtime payloads excluded. Violet AI v9: durable scoped operations, user-only local IPC and separate stdio plugin; exact model unload ownership and UI confirmation. Buddy AI native read-only facade, captured settings and byte-budget metadata; exact guarded launcher pin migration with retained startup dependencies. Selectable Command Deck and Violet Web cooler layouts, bounded content-free AI observations, confirmed lifecycle graph, fenced USB recovery and explicit delivery evidence. Violet Web polish: active-only stable density layouts, private exact-ID visible-chat metadata, bounded state animations, independent cached per-field hardware telemetry and separately pinned MSI CPU sensor delivery. Remote telemetry projects authenticated server-clock ages conservatively onto the GUI clock without relaxing five-second freshness or changing host clocks. Approved Violet Web visual fidelity: centered sparse composition, visual project association spokes, denser faster web particles and larger resource cards with VRAM padding. Installed visual candidate is frozen separately and excludes retained unfinished USB cleanup work in the checkout. Reviewed owned-helper graceful shutdown, retained cleanup ownership, serialized startup/recovery and numerical subagent count presentation; synthetic checks remain separate from physical acceptance. Approved visible card/hub ports and badge-aware exterior routing preserve native appearance and confirmed traffic semantics. Approved borderless card-to-Violet routes converge beneath opaque artwork, retain badge-aware exterior gutters, and preserve the concurrent installed AI bridge update. MSI CPU-only package-DTS publisher uses a pinned signed IntelMSR module and separately installed signed PawnIO driver; protected exact-hash migration preserves app/node/USB boundaries and the vendor rollback bytes. Prompt-aware Auto picker candidate: shared Balanced/Fast/Best quality routing, exact manual override, fixed classifier profile, durable selections and Buddy compatibility. Project evaluation evidence stays private; source/package checks do not establish installed model-quality acceptance. Reviewed embedded Violet 30 FPS coherent-pose artwork, bounded source-key resources, truthful animation selection and isolated physical acceptance; original atlas and transport retained. History v10: verified folder/ZIP intake, passive adapters, reviewed memories, immutable hybrid indexes, paired MSI replication, local-only client gateway, exact citations and explicit copy handoff. Private archive/dependency payloads stay outside Git; synthetic checks do not imply installed or human retrieval acceptance. November 2 audit repairs: transactional ordered exclusions, durable remote-worker recovery, exact model qualification, display request fencing, owned replica staging and eligibility-safe memory checkpoints. Coordinated UI, log, task, capability, vector, Git, sensor and matte optimizations; matched v10 package dependency validation. Source publication only. Includes the reviewed Fetch, History and desktop startup fixes and their regression coverage. Includes exact-model context profiles, History storage selection and migration, StarNet task packets, revised Violet display and telemetry handling, and v11 publication checks. Violet card labels now resolve from bounded chat and subagent metadata.",
+  "previousManifestSha256": "265bcd14273f52caaa7fad7923add57e9bb726ad9c9d643cffb0a07fbdeaca3b",
   "files": [
     {
       "path": ".gitattributes",
@@ -19,14 +19,14 @@
     {
       "path": "AGENTS.md",
       "origin": "Codex workstation guidance",
-      "bytes": 3337,
-      "sha256": "e545a1d04690d02c7bab63601c89c3a0e41a2341aa16faecb16cbd2da49ac835"
+      "bytes": 3336,
+      "sha256": "0b8de4a36fbdad28f842666effae832183dbe13a453a7d65b0c5f0c74c08fc27"
     },
     {
       "path": "README.md",
       "origin": "authored documentation or packaging metadata",
-      "bytes": 9300,
-      "sha256": "705cdc24dda7f8be73ae8b221375f1a670a2515c2210d111509f11f4708c8449"
+      "bytes": 10308,
+      "sha256": "bf35bd002875ec34eb80a64d7aa88308648df531444e217674d42336f411e655"
     },
     {
       "path": "repository/MAGIX-EXTENSION-MANIFEST.json",
@@ -119,6 +119,12 @@
       "sha256": "d20a4d81fec56a73b74b5e602a8fd90fe428527b42ba6c74be1c96035bf54a21"
     },
     {
+      "path": "repository/app/AI-CONTEXT.md",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 4605,
+      "sha256": "85ed67ec5ca16179fa613e14c45d29dbd97893918c69cef2c62bdf6e708064a0"
+    },
+    {
       "path": "repository/app/AI-VOICE-ACCEPTANCE.md",
       "origin": "AI workspace, paired node, and isolated acceptance source",
       "bytes": 3539,
@@ -127,14 +133,20 @@
     {
       "path": "repository/app/AI-WORKSPACE.md",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 11812,
-      "sha256": "a399dce701a2d1eb0b991d4f13ec676327b98dce9083c99439e626792d184622"
+      "bytes": 13365,
+      "sha256": "c54f7225e546506f6b9e0e7526fec1b1d3c5660c2fa48e27021fdeb884604159"
+    },
+    {
+      "path": "repository/app/HISTORY-STORAGE.md",
+      "origin": "authored owned History storage selection and tests",
+      "bytes": 5132,
+      "sha256": "6142fad010a1b2c5deb1fb2cc1ee31b2a3d91dc05d140915715c01105203a77b"
     },
     {
       "path": "repository/app/HISTORY.md",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 15051,
-      "sha256": "fb0dfe3bd09003266fa66c43594a5afbbf670e4aac88d807777b796c5b29bb8c"
+      "bytes": 15974,
+      "sha256": "6443f62a356a13cd89db5bf2bbdf545f94ca2585ae8bbd9be35b7cb88dedfef5"
     },
     {
       "path": "repository/app/INTERLINKED-Browser.cmd",
@@ -157,20 +169,20 @@
     {
       "path": "repository/app/README.md",
       "origin": "GUI and source-library audit addition",
-      "bytes": 33765,
-      "sha256": "47fba321872ce71b525003dc853b13057f29c43309a77647d42dfe50658de792"
+      "bytes": 35706,
+      "sha256": "f6c383ab70c5b1b333ee8dbaf919e65c1151a02a60b51a13191a06dbd8a42750"
     },
     {
       "path": "repository/app/ai_bridge.py",
       "origin": "Violet AI bridge, plugin and validation source",
-      "bytes": 11216,
-      "sha256": "a599cd33f5a1e17fa173be9c498b79f88bc6b94f9f54d4de81051fd34b158d88"
+      "bytes": 11272,
+      "sha256": "9511cd276bf2147a426efb3e2c2afa175c058d6227a95ee8f5dcb9553d7276ab"
     },
     {
       "path": "repository/app/ai_routing_benchmark.py",
       "origin": "Auto picker source and isolated validation",
-      "bytes": 53280,
-      "sha256": "5daab8c4ef0a6a14aa5db2a6dab85d989c50b904cbfbe5d0739a59cd21781496"
+      "bytes": 97919,
+      "sha256": "e9986cbdd20451864a0715397258652469977af919d5982b6ce8f534f4afee24"
     },
     {
       "path": "repository/app/history_evaluate.py",
@@ -181,14 +193,20 @@
     {
       "path": "repository/app/interlinked_ai.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 91135,
-      "sha256": "1348bf4a56482fcad9803bb6993b563945b5c5220f25aeffba2d2c859b3d42be"
+      "bytes": 139726,
+      "sha256": "46f0fd35e098ee99775268aa3c26a55b590bd9b06e9a2d1d55448b67733e34aa"
     },
     {
       "path": "repository/app/interlinked_ai_bridge.py",
       "origin": "Violet AI bridge, plugin and validation source",
-      "bytes": 33914,
-      "sha256": "70fca07dcd8bb65058f8531b7601ad2b9b4dc03bc296db80259b51b7f8ec9448"
+      "bytes": 37162,
+      "sha256": "febceee7b0b7714835e670d2775458229238219fdf92e56e41a678e3ddf0f4f0"
+    },
+    {
+      "path": "repository/app/interlinked_ai_context.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 18255,
+      "sha256": "6bbd606b18967386cb67138da8ee4fdfdad7ea8d2d4c1014ce56e4a1d6186f8d"
     },
     {
       "path": "repository/app/interlinked_ai_ipc.py",
@@ -199,26 +217,26 @@
     {
       "path": "repository/app/interlinked_ai_node.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 79350,
-      "sha256": "af4a7c5206724902f8d0893e572775536408074a78c1bc0011c47add53013e6e"
+      "bytes": 86114,
+      "sha256": "a6eaa4ecb4ca35d725d9a714c4348a8157578d6c7dee78ce94ee68c3b00c3350"
     },
     {
       "path": "repository/app/interlinked_ai_workspaces.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 58025,
-      "sha256": "e4ae111a21f9009b658bfa90ddaf6913df37e764e102b99f3ad1f4719c2a2a52"
+      "bytes": 61535,
+      "sha256": "68899a1f78c9c1935cbbda5a3b46276f7f12cd2289ca8b255f00b344aa74f7a0"
     },
     {
       "path": "repository/app/interlinked_buddy.py",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 65676,
-      "sha256": "be9eb180cd916bfa54fde906ba295f835172c7c14fd0556ecda615b1f9eb8b91"
+      "bytes": 68436,
+      "sha256": "0ea753c07ae407eaf68321143da3c2732378635d8029c07d4e4b07c9f4edade8"
     },
     {
       "path": "repository/app/interlinked_configuration.py",
       "origin": "Local versioned configuration and recovery source",
-      "bytes": 20731,
-      "sha256": "997d25f93b9d13e33b02107549ac649ef56b207499054a175600b09e2d6ded8c"
+      "bytes": 20894,
+      "sha256": "afad9fb928c4e877ae762cdef8a6beac83e792f23716027e8a86bb755ac10e06"
     },
     {
       "path": "repository/app/interlinked_controller.py",
@@ -229,8 +247,8 @@
     {
       "path": "repository/app/interlinked_gui.py",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 60562,
-      "sha256": "956132861700f1b7a47fec2a146861103775af91954384c6609b2d5a11c822d5"
+      "bytes": 62037,
+      "sha256": "2b77bdc32694bc72e20e5804a1a89be2bbdaba49325719e6064a76e2a78c853b"
     },
     {
       "path": "repository/app/interlinked_history_gateway.py",
@@ -245,16 +263,22 @@
       "sha256": "c9a25cd34e9cc6fe326dbba2674b2ad1102baa658295be42301e5876051db7ae"
     },
     {
+      "path": "repository/app/interlinked_history_migrate.py",
+      "origin": "authored guarded History private-root migration",
+      "bytes": 13832,
+      "sha256": "89adab1f31fef8b1b6c52be9d46ccff42684939fd2688bedb93572753819e0f8"
+    },
+    {
       "path": "repository/app/interlinked_history_runtime.py",
       "origin": "authored local history integration and validation source",
-      "bytes": 5806,
-      "sha256": "0fbf79a5c27963c961fc874fd4a4a0695503a8d27bb6cf123562b7f785921de4"
+      "bytes": 15321,
+      "sha256": "33ba0eaf81e03dcfd05248475936c053b548202356b8cbc845e9b5e716f61b1c"
     },
     {
       "path": "repository/app/interlinked_history_service.py",
       "origin": "authored local history integration and validation source",
-      "bytes": 64593,
-      "sha256": "8a5254a1986d921a0dc03f39b54ecf547b52788bff392708ed3f0b782ff2c071"
+      "bytes": 72549,
+      "sha256": "39a53603ef8e015f59e07aa852129cd4f7ad4a62a38731fe1bc80f183908b990"
     },
     {
       "path": "repository/app/interlinked_history_store.py",
@@ -275,10 +299,16 @@
       "sha256": "71df97cfcec7bbdd1f4a559ff634445e9cb397503930804c9c16bb9cc234b6db"
     },
     {
+      "path": "repository/app/interlinked_local_ai_collector.py",
+      "origin": "Local cooler telemetry collection and isolated recovery fixtures",
+      "bytes": 19038,
+      "sha256": "55d921751734654c075f41eb746f6f8c0fa415a5b879972d22177222f11f18cf"
+    },
+    {
       "path": "repository/app/interlinked_master.py",
       "origin": "Existing pending application source retained during MSI observer integration",
-      "bytes": 130357,
-      "sha256": "59779e7269b550e84565b27a1da31c3742520c0bf0dd3cc4591b7ba3dd046f7b"
+      "bytes": 139023,
+      "sha256": "d0cb4c3b710e7bad6c37de20096eca7395560f101152e4b967d58ff12bbe194a"
     },
     {
       "path": "repository/app/interlinked_mw5.py",
@@ -295,8 +325,8 @@
     {
       "path": "repository/app/interlinked_stats_process.py",
       "origin": "Reviewed Stats application integration and isolated fixtures",
-      "bytes": 12196,
-      "sha256": "261eeb4b8d678aa8315cbd8106893798991add6c14d2882902217a292a8e9305"
+      "bytes": 12728,
+      "sha256": "084957c08bbb6ef622b47940dddc4c3861616fb09446d5c115ea18b9ebb3cfc8"
     },
     {
       "path": "repository/app/master_bridge.py",
@@ -313,14 +343,68 @@
     {
       "path": "repository/app/test_ai.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 4890,
-      "sha256": "b8245576e8a61936d862517fc90248f22f321c81d322f553b7df86904965e869"
+      "bytes": 9944,
+      "sha256": "ed7ebc4f1dd72676defdba636b741debea148619d4a269b8205e7a5f8a51fce8"
+    },
+    {
+      "path": "repository/app/test_ai_attachment_metadata.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 7978,
+      "sha256": "8be71599365d56c6e2cfd3e17f57546f4a5c7fbfa4981769a329aedd1f9f000d"
     },
     {
       "path": "repository/app/test_ai_bridge.py",
       "origin": "Violet AI bridge, plugin and validation source",
-      "bytes": 17502,
-      "sha256": "4ce77a230014d5df0f9777f0053bbf641531071933b7bb3b1a5beef5621e2e0c"
+      "bytes": 22570,
+      "sha256": "ad0f75994c488180bc0ae2d62c20487e9f017bf3dd15d2324400d9ec5e69a751"
+    },
+    {
+      "path": "repository/app/test_ai_chat_requests.py",
+      "origin": "authored reviewed Auto routing and isolated regression source",
+      "bytes": 9673,
+      "sha256": "add0870c4d8aff011215269dca3ae30919cd993b3547544fe2888639097d3fe7"
+    },
+    {
+      "path": "repository/app/test_ai_chat_requests_ui.js",
+      "origin": "authored reviewed Auto routing and isolated regression source",
+      "bytes": 2930,
+      "sha256": "737e7059efe3a09f5cbad3ccd9d8a51a0535cec2b6f1bc4845b2f8a54637d9bc"
+    },
+    {
+      "path": "repository/app/test_ai_context.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 18028,
+      "sha256": "2648702b011c325aede5110966bc5e4d33b6c31576d4b65f1ca4d8c4b77134f9"
+    },
+    {
+      "path": "repository/app/test_ai_context_classifier.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 8035,
+      "sha256": "6c00abdc12bfe9fcf0b38b318d18267bd2bcedd89c957dd3924c09af8cddb692"
+    },
+    {
+      "path": "repository/app/test_ai_context_integration.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 21443,
+      "sha256": "80d45612620e267045db60af202533bc22c3bd5f7e0c13fd9d40efb0a56ffa06"
+    },
+    {
+      "path": "repository/app/test_ai_context_load.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 12341,
+      "sha256": "b3dc610d19555f9c46012fe6d7be49623e391a9dfd082e34d0ce5dd5e6055379"
+    },
+    {
+      "path": "repository/app/test_ai_context_metadata.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 7529,
+      "sha256": "f3adb70e1aa09c9871979f1613c7bb05f9b0faa63ef67e32f0ead41d73d0bc01"
+    },
+    {
+      "path": "repository/app/test_ai_context_ui.js",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 10271,
+      "sha256": "9447c758d61ffc972d90c2d23ca2482d97f4f014bbc5519f2babaffd727348c7"
     },
     {
       "path": "repository/app/test_ai_core_bridge.py",
@@ -337,8 +421,8 @@
     {
       "path": "repository/app/test_ai_integration.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 15705,
-      "sha256": "b78d2f0b3d7b67235e911bd3145516170fef8fa4792bf9bd0284d1eaedef7f0a"
+      "bytes": 18401,
+      "sha256": "5c85c29eb20d08ed6706b043d0c1b61f0fb9df028f14ee90a9b85167edc5dacb"
     },
     {
       "path": "repository/app/test_ai_ipc.py",
@@ -349,8 +433,8 @@
     {
       "path": "repository/app/test_ai_node.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 48349,
-      "sha256": "43bbaa4d88162adf401b63ce01581d55e656addf886e2ee7845cf2429f993195"
+      "bytes": 51168,
+      "sha256": "d4ffa5dee8696c15c449b84d42dd9a14beca350ed802460f728be98d319d1eaa"
     },
     {
       "path": "repository/app/test_ai_observations.py",
@@ -367,20 +451,26 @@
     {
       "path": "repository/app/test_ai_recovery.py",
       "origin": "audit fixes, coordinated optimizations, regression tests or release documentation",
-      "bytes": 20250,
-      "sha256": "1b997a57be63727b4a20a00de475be708a04fa802a1df4f849de0762cfb220b2"
+      "bytes": 20257,
+      "sha256": "89602cb0ddb9cf033eb16d7f2f2c816acf76c6e14bd47a53a8a5c7a9a5704891"
     },
     {
       "path": "repository/app/test_ai_routing.py",
       "origin": "Auto picker source and isolated validation",
-      "bytes": 12624,
-      "sha256": "98f126f3fbcf97d81436db44f846c316e6f310f37c08ef947800606b17e59a36"
+      "bytes": 15449,
+      "sha256": "7ffc30ac3a68aed40e8607c2a0d1c76696b2371bd8c845daf5f544a3d8f95e50"
     },
     {
       "path": "repository/app/test_ai_routing_benchmark.py",
       "origin": "Auto picker source and isolated validation",
-      "bytes": 24344,
-      "sha256": "70ca49995f17182d4b25045cfb980a9272289cc8ba7e88e8347a8af908258451"
+      "bytes": 72227,
+      "sha256": "1846e7d553419c36c14fa35d6f78c01d14318cef0627cc61e456917188a93363"
+    },
+    {
+      "path": "repository/app/test_ai_routing_latency.py",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 9805,
+      "sha256": "339b6a035868047392c97f6ad98e9bdd2996fcf4994eb74bfab017e3c290e00a"
     },
     {
       "path": "repository/app/test_ai_routing_workers.py",
@@ -391,8 +481,8 @@
     {
       "path": "repository/app/test_ai_ui.js",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 10967,
-      "sha256": "7b18cd56335b1308d3638628a848715e3fc1453871b728da2c714b8484e1da61"
+      "bytes": 13521,
+      "sha256": "9b996161921633d0e6c80a5b8157699d363a82cf8eadb26cee8dc2d55f695f52"
     },
     {
       "path": "repository/app/test_ai_voice_ui.js",
@@ -403,8 +493,8 @@
     {
       "path": "repository/app/test_ai_workspaces.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 18270,
-      "sha256": "47233c8ef71bc696b62d2425f8b6af1bf669b1bd05e079acd3c31b0f1d69c9c7"
+      "bytes": 27964,
+      "sha256": "e8e30fc0a8ddbda6366bde936352bf02c8ab4aefb439d3ba7e4e7cc9b5d8830c"
     },
     {
       "path": "repository/app/test_buddy_ai.py",
@@ -421,8 +511,14 @@
     {
       "path": "repository/app/test_configuration_ui.js",
       "origin": "Synthetic settings draft, inbox and recovery UI fixtures",
-      "bytes": 14055,
-      "sha256": "4fe78e0575121d667200212b6b03f21c1a75f4e906bae5a3c833480b48be6912"
+      "bytes": 14097,
+      "sha256": "d5bdfe78153b32f454eb3bac605beca3eb94e356775de06bf9172122e07fa70b"
+    },
+    {
+      "path": "repository/app/test_cooler_polling.py",
+      "origin": "Local cooler telemetry collection and isolated recovery fixtures",
+      "bytes": 9902,
+      "sha256": "d9f898f2643a3310a33092f550dfa4dcbd03f2669eaa728e7598eb70f9a5af67"
     },
     {
       "path": "repository/app/test_desktop_startup.py",
@@ -433,14 +529,20 @@
     {
       "path": "repository/app/test_fetch_client_pins.py",
       "origin": "Priority 2 regression coverage",
-      "bytes": 5890,
-      "sha256": "4b966a4911c476c2c1d7a05c2f291d53c50fc6d573ca6738eafa71fdac73e770"
+      "bytes": 6894,
+      "sha256": "8e408d754dfad09f1b71c20f4e79fc610d125fad85438c2ca975d3bb03e8cade"
     },
     {
       "path": "repository/app/test_gui.py",
       "origin": "GUI and source-library audit addition",
       "bytes": 12493,
       "sha256": "f26ce937ccd939c3cd7e00c2651f09d9248c0da6a335ef2e2bed1a2a4f377513"
+    },
+    {
+      "path": "repository/app/test_history_auto.py",
+      "origin": "authored reviewed Auto routing and isolated regression source",
+      "bytes": 25371,
+      "sha256": "a34f2dca10076f252d1caabba736d30a760439b03efc1eacc9a2d78303487951"
     },
     {
       "path": "repository/app/test_history_bootstrap.py",
@@ -469,14 +571,20 @@
     {
       "path": "repository/app/test_history_git_runtime.py",
       "origin": "authored history coverage repair verification source",
-      "bytes": 4707,
-      "sha256": "eff36b40341194cf95451d018c8e63ead61366e8052b35a2c4f105b70b360b78"
+      "bytes": 4791,
+      "sha256": "159d0f2e4ee0d21c846936d3cc8931e9cfb4402dc5f1fe902898bfc7e1927b91"
     },
     {
       "path": "repository/app/test_history_import.py",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 25389,
-      "sha256": "f9a6078784cee64fc9ede934e4c4a23bd3971a1b2a206d7d0370c2d7cae4e5b7"
+      "bytes": 25623,
+      "sha256": "e2582acf305230ee9022db18b2ab93dc4f5007c3cde9319834acd0ac6a5c25cf"
+    },
+    {
+      "path": "repository/app/test_history_migrate.py",
+      "origin": "authored guarded History private-root migration",
+      "bytes": 6909,
+      "sha256": "fc0c7e4b9beef92dffaacf91502d8b1b344600be279be1a877c032799e9c3d88"
     },
     {
       "path": "repository/app/test_history_repairs.py",
@@ -499,8 +607,14 @@
     {
       "path": "repository/app/test_history_service.py",
       "origin": "authored local history integration and validation source",
-      "bytes": 40516,
-      "sha256": "3f03f52be12e066165ea5455d88762a37a3423574a89991c8a01085eb6608f94"
+      "bytes": 40538,
+      "sha256": "4ed221598808a40350072ee238b2be1f7428b45e6123b606d56acb2503622e2e"
+    },
+    {
+      "path": "repository/app/test_history_storage.py",
+      "origin": "authored owned History storage selection and tests",
+      "bytes": 13746,
+      "sha256": "085136e272aeed48ff98a14093142af6563ccb0bf78e841cec4871acf0b43726"
     },
     {
       "path": "repository/app/test_history_store.py",
@@ -511,8 +625,8 @@
     {
       "path": "repository/app/test_history_ui.js",
       "origin": "audit fixes, coordinated optimizations, regression tests or release documentation",
-      "bytes": 24019,
-      "sha256": "ada52020a51474e38c7b020281a703ba3deca9f249c77b4d5fe4aba8cae6cb5b"
+      "bytes": 24269,
+      "sha256": "4325cfc8ca6fc87f9d99d890520c50c4a543e1580ff947c881b66d3d8c9744df"
     },
     {
       "path": "repository/app/test_hub.py",
@@ -565,14 +679,14 @@
     {
       "path": "repository/app/test_master_cooler_display.py",
       "origin": "Reviewed Violet Web private metadata or MSI-specific sensor source; no private payloads",
-      "bytes": 8787,
-      "sha256": "9a9bc0e4a46ba9abd0cea4430bb5193ec4b38f5a9fed4ad652a669334f276664"
+      "bytes": 13559,
+      "sha256": "2ebe19237864dedf02e46a63f813c563c17e18a65d6de0967e6f1e8c5b076ffd"
     },
     {
       "path": "repository/app/test_master_display.py",
       "origin": "Reviewed cooler AI-flow and reconnect source and isolated regression fixtures",
-      "bytes": 18370,
-      "sha256": "20fc6dd621ea15ef5fc6050ca7d1d29eabf83bc68733c4137dfe397b8ce32e12"
+      "bytes": 24836,
+      "sha256": "004720d8353572d85c9bfb2602bef693093283b3295be9ff0c8ee305108fcc8a"
     },
     {
       "path": "repository/app/test_master_git.py",
@@ -589,14 +703,14 @@
     {
       "path": "repository/app/test_master_http.py",
       "origin": "Existing pending application source retained during MSI observer integration",
-      "bytes": 16444,
-      "sha256": "f34086b0a13e5a9e0febda4662a9be95fc1f676bc46ebaad26494cbf053f677d"
+      "bytes": 18699,
+      "sha256": "9487332fbd745f16f8dfc508615b53fcdb69be9f30d54bf8f2808984786e3b15"
     },
     {
       "path": "repository/app/test_master_reconnect.py",
       "origin": "authored isolated reconnect regression fixture",
-      "bytes": 24154,
-      "sha256": "55e47d200412ad6679254bfc7b8135b0814e53072cca71e107319e80e1558aea"
+      "bytes": 24174,
+      "sha256": "b410e06640472953328398b697bde04953bc8a8966fa09dc665bc596865c4084"
     },
     {
       "path": "repository/app/test_master_subagents.py",
@@ -607,8 +721,8 @@
     {
       "path": "repository/app/test_master_ui.js",
       "origin": "Existing pending application source retained during MSI observer integration",
-      "bytes": 21488,
-      "sha256": "15d954daf7fb212464065898d5a441d6539f5c4de14cc4c90b0a7ac04c7d5e1c"
+      "bytes": 25737,
+      "sha256": "07f7a592428fe078986aaefde7da8a2b3db7c65cc428b5c08ecb7ff9c7db2868"
     },
     {
       "path": "repository/app/test_master_voice_activity.py",
@@ -643,8 +757,8 @@
     {
       "path": "repository/app/test_path_attributes.py",
       "origin": "Existing pending application source retained during MSI observer integration",
-      "bytes": 4642,
-      "sha256": "2466131550e2f862abae335d22ff34b2b8745365ca9707312e267b71547cb3c4"
+      "bytes": 5353,
+      "sha256": "7d4c71a1dba855780d4fa2b030246c54ac2639f0815939202620659394d756f4"
     },
     {
       "path": "repository/app/test_polling_ui.js",
@@ -661,26 +775,32 @@
     {
       "path": "repository/app/test_stats.py",
       "origin": "Reviewed Stats application integration and isolated fixtures",
-      "bytes": 8472,
-      "sha256": "0290f2d03ad7e2671116ccc7740775d8b81b0dc443c65578cb75570b965488d9"
+      "bytes": 12312,
+      "sha256": "f882ffac5ea807cf25ee5ed5247c5791b0c7d2b0473a6310794e0c88a2c6e931"
+    },
+    {
+      "path": "repository/app/web/ai_context.js",
+      "origin": "authored per-host/model context source or synthetic regression",
+      "bytes": 14254,
+      "sha256": "f8e3cef21aeeb78f2b3013ea3b5fdfff1dfd8b0b233fe89c001ca637b4782239"
     },
     {
       "path": "repository/app/web/app.js",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 170644,
-      "sha256": "eefb8bfc9745c055f4e01b91b32c9e1783952aa580cc72aeb4462e344b9b28ef"
+      "bytes": 176513,
+      "sha256": "eafb825b04785b1d5b078fd370ce5784bc564eb05c0a7b74f6e9df507975911a"
     },
     {
       "path": "repository/app/web/index.html",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 47074,
-      "sha256": "4047e9da57740db7fc51e1f1c5fea615dbb823444455c13fc35bf719d6a79d51"
+      "bytes": 47525,
+      "sha256": "561855d17fdd8583ebf8f7f67ece4b0ec8afc28b12cfc49db64f005f58b9104b"
     },
     {
       "path": "repository/app/web/style.css",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 49090,
-      "sha256": "5206354f7b76ce017d7b80c3b75dd54e5cfca324bd54be3480668f6a460ca555"
+      "bytes": 50057,
+      "sha256": "f09d64473c1068cd0d0d94b86eb0bac883b5eac2a4e4ea9b003a8327a17fade1"
     },
     {
       "path": "repository/assemble_source_snapshot.py",
@@ -739,26 +859,26 @@
     {
       "path": "repository/deployment/Interlinked-Cooler-Publication.psm1",
       "origin": "Reviewed guarded cooler-only publisher and synthetic tests",
-      "bytes": 15861,
-      "sha256": "bac79e2bfa13257f7ef93daa7c0127c78c5eb2fdc2fe4850f53fea6b1bd5c945"
+      "bytes": 16225,
+      "sha256": "1fa541c719e263863d1b6e6bb195824d3a1d948ddc0780652c3e6c1154c35a04"
     },
     {
       "path": "repository/deployment/Interlinked-Desktop-Publication.psm1",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 25386,
-      "sha256": "b3cfb3b2bc00cda662fc12e305209e924411821a7413b9d9d107a2e3b37b23b6"
+      "bytes": 26155,
+      "sha256": "0b78f549990a570eef3c49351c286f7cf68882854dce1b3d7fac4ea8274178f6"
     },
     {
       "path": "repository/deployment/Publish-Interlinked-Cooler.ps1",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 3792,
-      "sha256": "1812ae64757a0c02baf6fe83201a22a9bf17c162d07ff35a0a10a43a4aec435b"
+      "bytes": 3990,
+      "sha256": "72729c3939275502889298ace79dc9d0092e7f2e6c079aad31d5ec1db05f0922"
     },
     {
       "path": "repository/deployment/Publish-Interlinked-Desktop.ps1",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 6568,
-      "sha256": "ce0204a895a0b28f01b66a277be3baf7f94575da15510559b4deab02e9224bec"
+      "bytes": 6848,
+      "sha256": "951a098a933fe855f2937e60608fd2bb42f4fc0417b62bf2e4a3fb9908f20f2a"
     },
     {
       "path": "repository/deployment/Publish-Interlinked-GUI.ps1",
@@ -775,20 +895,20 @@
     {
       "path": "repository/deployment/README.md",
       "origin": "GUI and source-library audit addition",
-      "bytes": 12168,
-      "sha256": "3c12bf183c0748bb89ab7a39d3d883836b803a7d33ce970049c0bc225b01caf1"
+      "bytes": 12942,
+      "sha256": "1bca7a3518b0814aa82b9ae743fb3767a0f95cc9b1b9eff5ca46d9a0287d5eef"
     },
     {
       "path": "repository/deployment/Test-Interlinked-Cooler-Publication.ps1",
       "origin": "Reviewed guarded cooler-only publisher and synthetic tests",
-      "bytes": 20250,
-      "sha256": "9697998963ff32f434a241ac2b8fec1cb8204000c55ed72a98e254f687b53d20"
+      "bytes": 21541,
+      "sha256": "1c907b2bc2f18f7dccfc23724bc2535f40b911a8f6d212d402d3ef472b1d3fac"
     },
     {
       "path": "repository/deployment/Test-Interlinked-Desktop-Publication.ps1",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 41555,
-      "sha256": "16ccd197c466d7a06e711ee26dfc9892932be3dbb1ca912a8b5b54a41fdf9ea0"
+      "bytes": 46042,
+      "sha256": "e94aba9fc6a0f4e6871bc05480241035c81d6840d5760c71af742f76dabf40fd"
     },
     {
       "path": "repository/deployment/import_magix_presets.py",
@@ -883,20 +1003,20 @@
     {
       "path": "repository/desktop/MasterOptimizationTests.cs",
       "origin": "audit fixes, coordinated optimizations, regression tests or release documentation",
-      "bytes": 11766,
-      "sha256": "8ea7301a79b8f3e498a1e072b09d239244da5f95aaeb6a55ad2e8678d2857f1b"
+      "bytes": 21552,
+      "sha256": "76b313cb2778e041e346dce76672b7d525cdbf7eab38d7d3c877d6d4be27137d"
     },
     {
       "path": "repository/desktop/MasterRenderFixture.cs",
       "origin": "Authored native cooler rendering regression fixture",
-      "bytes": 51159,
-      "sha256": "7263c1d649104851f0927626be8879a1c0b831b3cbfcbc8d45f80835ed016c48"
+      "bytes": 58979,
+      "sha256": "4265461488d905280233f98513c2f0c167ca02fdceea411b3d83df148501e9f5"
     },
     {
       "path": "repository/desktop/MasterSchedulingTests.cs",
       "origin": "authored MASTER deadline and sender-notification regression fixture",
-      "bytes": 16037,
-      "sha256": "7510e14ad987058bc125c626adef6884d3e84397b3ed9a47a9fb10b9caf1bf27"
+      "bytes": 16828,
+      "sha256": "7c69cd25e591c69fbe1eeae7c281dc8c618f6343361e233fab53000604c4cee7"
     },
     {
       "path": "repository/desktop/MasterTray.cs",
@@ -913,14 +1033,20 @@
     {
       "path": "repository/desktop/MasterWorker.cs",
       "origin": "Existing pending application source retained during MSI observer integration",
-      "bytes": 164145,
-      "sha256": "505bc6ee75a908cb11a0a244362f19636aa9da0aba7f9a33f4cac412a29cdf5d"
+      "bytes": 203786,
+      "sha256": "103523646958992418a4f7d3afbd6b04597ea41fda84abd9d1452f6f2713b0f2"
     },
     {
       "path": "repository/desktop/Migrate-MsiCpuOnly.ps1",
       "origin": "MSI CPU-only fixed publisher, guarded migration and dependency provenance",
       "bytes": 10309,
       "sha256": "741d810f32e1e120c4425aac97d827d9929b44832db6f21f62276f8dbb66e898"
+    },
+    {
+      "path": "repository/desktop/ModelRosterTests.cs",
+      "origin": "authored implementation or verification source",
+      "bytes": 18332,
+      "sha256": "16623f4186862dab05434d72487591a51598610e8d1fb452675c316676ff1c9a"
     },
     {
       "path": "repository/desktop/MsiCpuOnly-LICENSE.txt",
@@ -991,8 +1117,8 @@
     {
       "path": "repository/desktop/README.md",
       "origin": "reviewed WebView2 desktop host, tests and guarded publication",
-      "bytes": 34456,
-      "sha256": "a9d5d77820c022cc8abf9077d4684e7414c6f881184ecced401f87069d5577e7"
+      "bytes": 39568,
+      "sha256": "54c4137a988a5a070937ed0df78a66d0f36c5af70ce01d7bc65592084199d02c"
     },
     {
       "path": "repository/desktop/SensorStartup.cs",
@@ -1061,6 +1187,12 @@
       "sha256": "e86b2bd31462a5095e23343b155ae1e876e293788b0dfe59237f18ec25d3c7ef"
     },
     {
+      "path": "repository/desktop/Test-ModelRoster.ps1",
+      "origin": "authored implementation or verification source",
+      "bytes": 1579,
+      "sha256": "7ee0becf4de4bee596df8a1c9cc794abc9bcdd998f2f3992dae9d2ff5383003b"
+    },
+    {
       "path": "repository/desktop/Test-MsiCpuSupervisor.ps1",
       "origin": "authored MSI CPU-only supervised recovery source and isolated verification",
       "bytes": 5437,
@@ -1097,22 +1229,34 @@
       "sha256": "3e20e9100e2fc52981380884a332eeab679dd37e8b2a6285784bf742f4191656"
     },
     {
+      "path": "repository/desktop/Test-VioletWebPolish.ps1",
+      "origin": "Authored native Violet Web contract fixture",
+      "bytes": 2024,
+      "sha256": "f9399e1132202aa4c28368ddab48c9eebd3ed9de76e20ba9136890c4feb8d207"
+    },
+    {
       "path": "repository/desktop/VIOLET-LIVE-TELEMETRY.md",
       "origin": "reviewed source",
-      "bytes": 4415,
-      "sha256": "8dd2b40228396bc5321a6fe637cde849b707b1967237efac9220b6772908ebbc"
+      "bytes": 4580,
+      "sha256": "d153aa86d69fbcff8d21a8d8752185b236e37de562c6bccbf4c9d5e8cf268c5d"
     },
     {
       "path": "repository/desktop/VioletAnimationTests.cs",
       "origin": "Reviewed native Violet animation resource, playback and tests",
-      "bytes": 27184,
-      "sha256": "31e15b4150de5708231699a4192960473d93ff956634115289cb57507c89ce4e"
+      "bytes": 32014,
+      "sha256": "7ac5595cd1a16fd093b6b709c4ae0b7c239c620d883c06b7aea2d44a139a2528"
     },
     {
       "path": "repository/desktop/VioletStatusFixture.cs",
       "origin": "authored Violet status rendering regression fixture",
       "bytes": 7774,
       "sha256": "d904fe95deaf35013124716f181b0ddb3b5cb9d874c2bf62ebbf43b9e740b8f1"
+    },
+    {
+      "path": "repository/desktop/VioletWebPolishTests.cs",
+      "origin": "Authored native Violet Web contract fixture",
+      "bytes": 48977,
+      "sha256": "4bb09a58d35a2e3ab36e9d1bd78a2459df349c2d34490543badd8fe0928069c3"
     },
     {
       "path": "repository/desktop/master_resource_probe.py",
@@ -1171,8 +1315,8 @@
     {
       "path": "repository/handoff/README.md",
       "origin": "GUI and source-library audit addition",
-      "bytes": 4951,
-      "sha256": "66a0a8142ebb73fb524861c976f1238d28ff3fa3bf2895dfe75fffec6db493f4"
+      "bytes": 4950,
+      "sha256": "0fa72c881a7f302b44951778fd76c6d4fd6571dda016916f0ccf219da18f75f4"
     },
     {
       "path": "repository/handoff/Test-Context-Pull.ps1",
@@ -1445,6 +1589,54 @@
       "sha256": "c60fb2559a90a2301aa3d741c1d2e676e5ed90559fb40a63e27ef83d75f697aa"
     },
     {
+      "path": "repository/starnet/README.md",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 11301,
+      "sha256": "712f144d90e1323c6af7adaec982da45ecf5e6ab7bc70e5c611eca2ea1e4fc8c"
+    },
+    {
+      "path": "repository/starnet/catalog_packet.py",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 13106,
+      "sha256": "885cc2cda176b1ddfc51fb124ecd10899374aab5f6a3396fb9e11e85033076be"
+    },
+    {
+      "path": "repository/starnet/interlinked-catalog.recipe.json",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 2037,
+      "sha256": "1ca5a47dc2dd6d38cf2d056ac35978cb77a342d0893f99eb60247dee6e1bdf37"
+    },
+    {
+      "path": "repository/starnet/interlinked_starnet.py",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 31594,
+      "sha256": "9d450ad24133a0fe3e8b78f950285597ce893bee032ba8e5a5c87527ebba922b"
+    },
+    {
+      "path": "repository/starnet/load_components.py",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 6287,
+      "sha256": "08b60e5e0555b3eb851ca31f4cec07ca151fb04f7b6330fc561f388c0dfa159d"
+    },
+    {
+      "path": "repository/starnet/test_catalog_packet.py",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 7423,
+      "sha256": "66ba1d41ce91e76572af73bf3cf3f4400fb99a91089187d54d62b5371ce5c660"
+    },
+    {
+      "path": "repository/starnet/test_starnet.py",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 24955,
+      "sha256": "0ee43d29493822a4005a27090917fca9b026de29064ef88cff77de8f2893c41f"
+    },
+    {
+      "path": "repository/starnet/validate_recipe.js",
+      "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
+      "bytes": 1607,
+      "sha256": "af4c169099dbfa948d5a9559213365bc4a573230d6c35df70ff3e2f1cd0f2e74"
+    },
+    {
       "path": "repository/verify_source_snapshot.py",
       "origin": "reviewed Priority 2 source update",
       "bytes": 4152,
@@ -1514,7 +1706,7 @@
       "path": "repository/work/magix-buddy/candidate/magix_projects.py",
       "origin": "reviewed Priority 2 source update",
       "bytes": 31015,
-      "sha256": "2b0f6be90aeff80254c3729bd6970d6e218a68b42f337267630beec5038a66f9"
+      "sha256": "f3e16d492e2d801ea820fd2d71a7e7613dd71176edd74e92f2d1f0971c8088cf"
     },
     {
       "path": "repository/work/magix-legacy-path-option/MAGIX-Legacy-Path.ps1",
@@ -1806,9 +1998,9 @@
     }
   ],
   "summary": {
-    "files": 300,
-    "bytes": 4562002,
-    "pythonSourcesParsed": 120
+    "files": 332,
+    "bytes": 5299743,
+    "pythonSourcesParsed": 140
   },
   "preservedBaseline": "The original import manifests remain exact. Superseded imported bytes are retained by SHA-256 under repository/provenance.",
   "privacy": "No personal catalog, media audit report, deployment seal, source media, cache, credential or runtime binary is included.",
@@ -1987,5 +2179,63 @@
     "scope": "Synthetic source checks; specific component tests and compatibility limits are documented in the report.",
     "aiCasesPassed": 243,
     "optionalNodeAcceptanceCasesSkipped": 4
+  },
+  "autoReconciliation20261103": {
+    "status": "SOURCE_AND_PLUGIN_METADATA_ONLY",
+    "modes": "Balanced within three measured quality points; Fast minimum90; Best maximum quality; critical checks for all",
+    "assistantRequestIds": "durable intent/selection/duplicate/restart guards",
+    "historyAuto": "shared selector constrained to exact History profile",
+    "liveProjectInferenceCalls": 0,
+    "sourceValidation": "Affected isolated suites recorded privately; installed application and project-quality acceptance pending."
+  },
+  "contextProfilesSource": {
+    "status": "SOURCE_ONLY_NOT_DEPLOYED",
+    "ownFilesUpdated": 21,
+    "registryFormat": "interlinked-ai-context-profiles-v1",
+    "guiSchema": "interlinked-gui-checksums-v11",
+    "guiMembers": 28,
+    "liveCapacityCalls": 0,
+    "actualMaximaEstablished": false,
+    "report": "Private .handoff/context-profiles-20261103/REPORT.md; no private evidence committed."
+  },
+  "historyStorageSelection20261103": {
+    "scope": "Reviewed source only. Owned THIS-MACHINE locator selects one private History and sealed HistoryRuntime root; explicit MSI legacy path preserved. Installed overlay, verified full-state cutover and normal-application acceptance remain separate.",
+    "sourcePins": {
+      "repository/app/interlinked_history_runtime.py": "e2348ea40997f38731c80685044937ad82e7791f83fd46af3d3c796453b3980f",
+      "repository/app/interlinked_history_service.py": "39a53603ef8e015f59e07aa852129cd4f7ad4a62a38731fe1bc80f183908b990",
+      "repository/app/interlinked_ai_workspaces.py": "8b0f304b80cc4f6fbe220e3726c28fd49d001ed909b7a086f70c89ebb0f4a5ea",
+      "repository/app/test_history_storage.py": "085136e272aeed48ff98a14093142af6563ccb0bf78e841cec4871acf0b43726",
+      "repository/app/test_history_git_runtime.py": "159d0f2e4ee0d21c846936d3cc8931e9cfb4402dc5f1fe902898bfc7e1927b91",
+      "repository/app/HISTORY-STORAGE.md": "46866cff7ccc50f5b667b49fd964e037f2e3d99f232e990499718e9360a438a8"
+    },
+    "focusedChecks": 24,
+    "gitRuntimeChecks": 7,
+    "earlierAffectedChecks": {
+      "run": 105,
+      "passed": 104,
+      "skipped": 1,
+      "overlapsFocused": true
+    },
+    "installedAcceptance": false,
+    "sourceDataMoved": false
+  },
+  "v11PublicationReconciliation20261111": {
+    "publishedR3CpuCommit": "2f47f60b61f9452eac313929d5a52174f3801bbc",
+    "guiMembers": 28,
+    "desktopPlanMembers": 42,
+    "explicitLauncherMigrationPlanMembers": 43,
+    "scope": "Retains exact historical baseline seals; v11 prospective publication includes the two AI context files. Published R3/CPU fixes are retained alongside locally evolved History and other source. Source and private package validation only; no deployment."
+  },
+  "violetWebDynamic20261103": {
+    "nativePolishChecks": 5189,
+    "modelRosterChecks": 67,
+    "rendererRegressionChecks": 517,
+    "originalAnimations": 14,
+    "compositionFramesChecked": 678,
+    "masterSourceTests": 215,
+    "expectedMasterSkips": 1,
+    "aiObservationTests": 16,
+    "masterUiChecks": 81,
+    "scope": "Owned source and synthetic native checks; current foreign source drift, installed bytes and physical acceptance are recorded separately. An encoded 30 FPS preview is not proof of physical delivery cadence."
   }
 }

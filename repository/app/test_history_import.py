@@ -340,8 +340,10 @@ class Tests(unittest.TestCase):
         if not git:
             self.skipTest('Git unavailable.')
         repo = self.root / 'gitfixture'; repo.mkdir()
+        fixture_env = {key: value for key, value in os.environ.items() if not key.upper().startswith('GIT_')}
+        fixture_env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='0')
         def run(*args):
-            subprocess.run([git, *args], cwd=repo, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            subprocess.run([git, *args], cwd=repo, env=fixture_env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         run('init', '--quiet')
         (repo / 'fixture.py').write_text('answer = "source fixture"\n')
         run('add', 'fixture.py')

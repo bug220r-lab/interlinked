@@ -15,6 +15,7 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,8 +31,9 @@ class FixtureRuntime:
         self.calls = []
         self.version = 'fixture-1'
         self.miss_unknown = False
+        self.worker_text_paging_v1 = True
     def inventory(self):
-        return dict(protocol=node.PROTOCOL, workerOperationRecoveryV1=True, inferencePolicySha256=None, identity=self.identity, observedAt=ai.utc(), runtime={'version': self.version}, models=[dict(name=self.name, digest=self.digest, size=10, capabilities=['completion', 'tools'])], loaded=[], resources=dict(memory={'available': 64 * 1024**3, 'total': 96 * 1024**3}, gpus=[]))
+        return dict(protocol=node.PROTOCOL, workerOperationRecoveryV1=True, workerTextPagingV1=self.worker_text_paging_v1, inferencePolicySha256=None, identity=self.identity, observedAt=ai.utc(), runtime={'version': self.version}, models=[dict(name=self.name, digest=self.digest, size=10, capabilities=['completion', 'tools'])], loaded=[], resources=dict(memory={'available': 64 * 1024**3, 'total': 96 * 1024**3}, gpus=[]))
     def chat(self, model, messages, tools=None, **kwargs):
         self.calls.append(copy.deepcopy(messages))
         system = messages[0].get('content', '')
@@ -71,13 +73,16 @@ class InProcessPeer:
     def __init__(self, service, token):
         self.service, self.token = service, token
         self.worker_operation_recovery = True
+        self.worker_text_paging_v1 = False
         self.identity, self.fingerprint = service.identity, 'fixture-certificate'
     def execute(self, action, payload=None, cancel=None, request_id=None, **kwargs):
         self.service.authenticate('Bearer ' + self.token)
         result = self.service.rpc(dict(protocol=node.PROTOCOL, identity=self.service.identity, requestId=request_id or uuid.uuid4().hex, action=action, payload=payload or {}))
         return result['result']
     def inventory(self):
-        return self.execute('inventory')
+        result = self.execute('inventory')
+        self.worker_text_paging_v1 = result.get('workerTextPagingV1') is True
+        return result
     def chat(self, model, messages, tools=None, options=None, cancel=None, timeout=180, audio=False):
         return self.execute('chat', dict(model=model, messages=messages, tools=tools, options=options, timeout=timeout, audio=audio), cancel)
 
@@ -157,6 +162,47 @@ class Integration(unittest.TestCase):
         self.assertEqual((self.source / 'example.py').read_text(), 'answer = 1\n')
         self.service.post('tasks/apply', dict(id=row['id'], expectedResultHash=row['result']['sha256']))
         self.assertEqual((self.source / 'example.py').read_text(), 'answer = 2\n')
+
+    def test_old_remote_worker_is_rejected_before_source_export(self):
+        self.peer.worker_text_paging_v1 = False
+        with mock.patch.object(self.service.workspaces, 'export_source') as export:
+            with self.assertRaisesRegex(ValueError, 'workerTextPagingV1.*local execution'):
+                self.start('msi')
+        export.assert_not_called()
+        self.assertEqual(self.service.workspaces.tasks(), [])
+        self.assertEqual(self.remote_workers.tasks(), [])
+        self.assertEqual((self.source / 'example.py').read_text(), 'answer = 1\n')
+
+    def test_auto_execution_skips_old_remote_but_keeps_msi_inference(self):
+        self.remote_runtime.worker_text_paging_v1 = False
+        self.service.refresh()
+        self.service.hosts['msi']['inventory']['resources']['memory']['available'] = 128 * 1024**3
+        self.remote_runtime.calls.clear()
+        body = dict(projectId='fixture', prompt='Change answer to 2.', host='msi', model='reviewer',
+                    executionHost='auto', permissions=['read', 'write'], requestId=uuid.uuid4().hex)
+        with mock.patch.object(self.service.workspaces, 'export_source') as export:
+            row = self.service.start_task(body)
+            self.service.workspaces.threads[row['id']].join(10)
+            row = self.service.task(row['id'])
+        export.assert_not_called()
+        self.assertEqual(row['status'], 'READY_FOR_REVIEW', row)
+        self.assertEqual(self.service.task_requests[body['requestId']]['execution'], 'local')
+        self.assertEqual(row['model']['host'], 'msi')
+        self.assertTrue(self.remote_runtime.calls)
+        self.assertEqual(self.remote_workers.tasks(), [])
+
+    def test_remote_dispatch_rechecks_paging_before_source_export(self):
+        dispatch = self.service._dispatch_task
+        def lose_capability(record, request_id):
+            self.peer.worker_text_paging_v1 = False
+            return dispatch(record, request_id)
+        with mock.patch.object(self.service, '_dispatch_task', side_effect=lose_capability), \
+             mock.patch.object(self.service.workspaces, 'export_source') as export:
+            with self.assertRaisesRegex(ValueError, 'workerTextPagingV1'):
+                self.start('msi')
+        export.assert_not_called()
+        self.assertEqual(self.service.workspaces.tasks(), [])
+        self.assertEqual(self.remote_workers.tasks(), [])
 
     def test_context_settings_and_chat_use_real_stored_index(self):
         (self.source / '.env').write_text('TOKEN=private answer')

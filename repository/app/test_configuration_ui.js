@@ -28,7 +28,7 @@ const api=async(route,body)=>{requests.push({route,body});
  if(route==='/api/catalog')return {preferences};
  throw new Error('Unexpected API '+route);
 };
-const context={document:{createElement:()=>element(),body:{classList:{toggle(){}}},hidden:false},$:get,api,stopped:false,token:'fixture',location:{search:''},setInterval(){},URLSearchParams,adoptPreferences:value=>{adopted=value;},renderList:()=>{rendered++;}};
+const context={document:{createElement:()=>element(),body:{classList:{toggle(){}}},hidden:false,addEventListener(){}},$:get,api,stopped:false,token:'fixture',location:{search:''},addEventListener(){},setInterval(){},URLSearchParams,adoptPreferences:value=>{adopted=value;},renderList:()=>{rendered++;}};
 vm.createContext(context);vm.runInContext(models+'\n'+ui+'\n'+hooks,context);
 const read=code=>vm.runInContext(code,context);
 function check(value,message){assert.ok(value,message);checks.push(message);}

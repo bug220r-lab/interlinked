@@ -151,15 +151,15 @@ class ReconnectContractTests(unittest.TestCase):
         self.assertEqual(list(self.service.commands)[-1], dict(op='quit'))
 
     def test_broken_command_pipe_fences_the_attempt_and_waits_for_cleanup(self):
-        class BrokenInput:
+        class BrokenInput(io.BytesIO):
             def write(self, data): raise BrokenPipeError('synthetic pipe closed')
-            def flush(self): pass
         self.action(True)
         serial = self.service._request_serial
         old = SimpleNamespace(poll=lambda:None, stdin=BrokenInput())
         self.service._worker = old
         with patch.object(m.time, 'monotonic', return_value=105):
             self.service._write_worker(old)
+        self.assertTrue(old.stdin.closed)
         state = self.service.state()['display']
         self.assertEqual(state['errorCode'], 'command_pipe_failed')
         self.assertEqual(state['status'], 'cleaning_up')

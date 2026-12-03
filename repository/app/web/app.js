@@ -506,7 +506,9 @@ function aiModelKey(model){return JSON.stringify([model.host||model.hostId,model
 function aiOverride(value){if(!value)return {};const [host,model]=JSON.parse(value);return {host,model};}
 function aiRoutingMode(value){return ['balanced','fast','best_quality'].includes(value)?value:'balanced';}
 function aiRouteText(value){const r=value.routing||value.routingDecision||{},m=value.model||r.model;return [r.mode?aiWords(r.mode):'',m?m.host+' / '+m.id:'',r.reason||'',r.limitedEvidence?'Limited evidence':'',r.fallback?'Classification fallback':''].filter(Boolean).join(' · ')||value.error||value.queueReason||'Auto · Balanced';}
-function aiRestoreChatSelection(value){$('ai-routing-mode').value=aiRoutingMode(value.routingMode);const choice=value.manualOverride?.model?JSON.stringify([value.manualOverride.host||'local',value.manualOverride.model]):'',select=$('ai-model-override');if(choice&&!Array.from(select.children).some(x=>x.value===choice)){const item=aiElement('option','','Selected model unavailable');item.value=choice;select.append(item);}select.value=choice;}
+function aiStoredChatChoice(value){const identity=value?.selectionIdentity;if(identity?.mode==='auto')return {};if(identity?.mode==='manual'&&identity.model)return {host:identity.host||'local',model:identity.model};if(value?.manualOverride?.model)return {host:value.manualOverride.host||'local',model:value.manualOverride.model};if(value&&Object.hasOwn(value,'routingMode'))return {};if(value?.model?.id)return {host:value.model.host||'local',model:value.model.id};return null;}
+function aiConversationForSelection(id,value,override){if(!id||value?.id!==id)return undefined;const previous=aiStoredChatChoice(value);if(previous===null)return undefined;const key=choice=>choice.model?JSON.stringify([choice.host||'local',choice.model]):'auto';return key(previous)===key(override)?id:undefined;}
+function aiRestoreChatSelection(value){$('ai-routing-mode').value=aiRoutingMode(value.routingMode);const stored=aiStoredChatChoice(value),choice=stored?.model?JSON.stringify([stored.host,stored.model]):'',select=$('ai-model-override');if(choice&&!Array.from(select.children).some(x=>x.value===choice)){const item=aiElement('option','','Selected model unavailable');item.value=choice;select.append(item);}select.value=choice;}
 function aiRunning(status){return ['QUEUED','STARTING','RUNNING','WORKING','REVIEWING','CORRECTING'].includes(String(status||'').toUpperCase());}
 function aiTaskModel(task){
  const result=task.result||{},review=task.review||result.review||{},status=String(task.status||'UNKNOWN').toUpperCase();
@@ -529,6 +531,7 @@ function aiAttachmentValid(file){return !!file&&file.size>0&&file.size<=12*1024*
 // BEGIN AI INTERFACE
 let aiVisible=false,aiSnapshot=null,aiPollBusy=false,aiConversation=null,aiConversationValue=null,aiTask=null,aiTaskValue=null,aiChatSequence=0,aiTaskSequence=0,aiPending=false,aiAttachments=[],aiRecording=null,aiRecordStarting=false,aiRecordGeneration=0,aiLastSpoken='',aiNativeVoices=[],aiView='assistant';
 let aiTaskPage=null,aiTaskPageBusy=false,aiTaskPageSequence=0,aiTaskDetailRevision=null;
+let aiContextController=null;
 function aiElement(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=String(text);return el;}
 function aiError(error){$('ai-error').textContent=String(error?.message||error);$('ai-error').hidden=false;}
 function aiAction(fn){return async(...args)=>{try{$('ai-error').hidden=true;await fn(...args);}catch(error){aiError(error);}};}
@@ -544,7 +547,8 @@ function aiRender(){
  $('ai-context-projects').replaceChildren();for(const project of s.projects||[]){const row=aiElement('div','ai-context-row'),label=aiElement('label'),input=aiElement('input');input.type='checkbox';input.checked=Array.isArray(s.approvals)?s.approvals.some(p=>(typeof p==='string'?p:p.projectId||p.id)===project.id&&(typeof p==='string'||p.enabled!==false)):!!s.approvals?.[project.id];input.addEventListener('change',aiAction(async()=>{await api('/api/ai/context/approve',{projectId:project.id,enabled:input.checked});await aiPoll();}));label.append(input,aiElement('span','',project.label||project.id));const index=aiElement('button','quiet small','Index');index.type='button';index.disabled=!input.checked;index.addEventListener('click',aiAction(async()=>{const result=await api('/api/ai/context/index',{projectId:project.id});$('ai-notice').textContent=result.message||String(result.files||0)+' text files indexed; '+String(result.excluded||0)+' excluded.';}));row.append(label,index);$('ai-context-projects').append(row);}
  $('ai-conversations').replaceChildren();for(const c of s.conversations||[]){const button=aiElement('button','ai-list-row'+(c.id===aiConversation?' active':''),c.title||c.id);button.type='button';button.addEventListener('click',aiAction(async()=>{aiConversation=c.id;aiConversationValue=null;await aiReadConversation();}));$('ai-conversations').append(button);}
  $('ai-models').replaceChildren();for(const model of models){const card=aiElement('article','ai-card'),name=model.id||model.name||model.model;card.append(aiElement('h3','',name),aiElement('p','master-help',(model.host||model.hostId)+' · '+(model.loaded?'Loaded':'Not loaded')),aiElement('code','ai-digest',model.digest||'Digest unavailable'),aiElement('p','','Advertised: '+(model.capabilities||[]).join(', ')),aiElement('p','','Passed fixture checks: '+(Object.keys(model.verified||{}).filter(key=>model.verified[key]===true||model.verified[key]?.passed===true).join(', ')||'No passing checks')),aiElement('p','master-help',model.stale?'Inventory is stale; refresh this host.':model.eligible===false?'Unavailable or excluded from routing':'Fixture scores are limited evidence, not general model quality'));
-  const eligibility=aiElement('label'),toggle=aiElement('input');toggle.type='checkbox';toggle.checked=!(s.settings?.disabledModels||[]).includes(model.host+':'+name);toggle.addEventListener('change',aiAction(async()=>{const disabled=new Set(aiSnapshot.settings.disabledModels);if(toggle.checked)disabled.delete(model.host+':'+name);else disabled.add(model.host+':'+name);await api('/api/ai/settings',{settingsRevision:aiSnapshot.settingsRevision,value:{...aiSnapshot.settings,disabledModels:[...disabled]}});await aiPoll();}));eligibility.append(toggle,aiElement('span','','Eligible for automatic routing after checks'));card.append(eligibility);const actions=aiElement('div','ai-compose-actions');for(const action of ['load','unload']){const button=aiElement('button','quiet small',aiWords(action));button.type='button';button.addEventListener('click',aiAction(async()=>{if(action==='unload'&&!confirm('Unload this INTERLINKED-loaded model? Confirm that other Ollama clients are idle.'))return;await api('/api/ai/model',{host:model.host||model.hostId,model:name,action,confirmedExternalIdle:action==='unload'});await aiPoll();}));actions.append(button);}card.append(actions);$('ai-models').append(card);}
+  const eligibility=aiElement('label'),toggle=aiElement('input');toggle.type='checkbox';toggle.checked=!(s.settings?.disabledModels||[]).includes(model.host+':'+name);toggle.addEventListener('change',aiAction(async()=>{const disabled=new Set(aiSnapshot.settings.disabledModels);if(toggle.checked)disabled.delete(model.host+':'+name);else disabled.add(model.host+':'+name);await api('/api/ai/settings',{settingsRevision:aiSnapshot.settingsRevision,value:{...aiSnapshot.settings,disabledModels:[...disabled]}});await aiPoll();}));eligibility.append(toggle,aiElement('span','','Eligible for automatic routing after checks'));card.append(eligibility);const actions=aiElement('div','ai-compose-actions');for(const action of ['load','unload']){const button=aiElement('button','quiet small',aiWords(action));button.type='button';button.addEventListener('click',aiAction(async()=>{if(action==='unload'&&!confirm('Unload this INTERLINKED-loaded model? Confirm that other Ollama clients are idle.'))return;await api('/api/ai/model',{host:model.host||model.hostId,model:name,action,confirmedExternalIdle:action==='unload'});await aiPoll();}));actions.append(button);}card.append(actions);if(typeof InterlinkedAIContext!=='undefined')InterlinkedAIContext.appendSummary(card,model,document);$('ai-models').append(card);}
+  if(typeof InterlinkedAIContext!=='undefined'&&$('ai-context-profiles')){if(!aiContextController)aiContextController=InterlinkedAIContext.create($('ai-context-profiles'),{document,save:value=>api('/api/ai/context_profiles',value),refresh:()=>aiPoll(),error:aiError});aiContextController.render(s);}
   aiRenderTasks();
  if(!(s.tasks||[]).length)$('ai-task-list').append(aiElement('p','master-help','No assigned tasks yet.'));
 }
@@ -579,7 +583,20 @@ async function aiReadConversation(){const id=aiConversation,sequence=++aiChatSeq
 function aiRenderConversation(value){$('ai-chat-title').textContent=value.title||'Conversation';$('ai-chat-status').textContent=aiWords(value.status);$('ai-chat-cancel').disabled=!aiRunning(value.status);$('ai-send').disabled=aiPending||aiRunning(value.status);$('ai-route').textContent=aiRouteText(value);$('ai-messages').replaceChildren();for(const message of value.messages||[]){if(message.role==='system'||message.role==='tool')continue;const article=aiElement('article','ai-message '+(message.role==='user'?'from-user':'from-assistant'));article.append(aiElement('strong','',message.role==='user'?'You':'Assistant'),aiElement('p','',message.content||message.text||''));if(message.routing||message.routingDecision)article.append(aiElement('small','ai-citation',aiRouteText(message)));for(const citation of message.citations||message.sources||[]){if(citation.kind&&aiHistorySourceId(citation)){const button=aiElement('button','quiet small ai-citation',aiHistorySourceLabel(citation));button.type='button';button.addEventListener('click',aiAction(async()=>{aiTab('history');await aiHistoryOpenActiveSource(citation);}));article.append(button);}else article.append(aiElement('small','ai-citation',[citation.projectId,citation.path,citation.line?'line '+citation.line:'',citation.available===false?'Source unavailable':citation.stale?'Stale snapshot':''].filter(Boolean).join(' · ')));}$('ai-messages').append(article);}if(value.error)$('ai-messages').append(aiElement('p','master-error',value.error));const last=(value.messages||[]).at(-1),key=value.id+':'+(value.messages||[]).length;if(last?.role==='assistant'&&!aiRunning(value.status)&&key!==aiLastSpoken){aiLastSpoken=key;if($('ai-speak').checked)aiSpeak(last.content||last.text||'');}}
 function aiRenderAttachments(){$('ai-attachments').replaceChildren();for(const item of aiAttachments){const row=aiElement('span','ai-attachment',item.name||item.id),button=aiElement('button','quiet small','Remove');button.type='button';button.addEventListener('click',()=>{aiAttachments=aiAttachments.filter(x=>x.id!==item.id);aiRenderAttachments();});row.append(button);$('ai-attachments').append(row);}}
 async function aiUpload(file){if(!aiAttachmentValid(file))throw new Error('Attach a PNG, JPEG, or WAV file, up to 12 MiB.');const buffer=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<buffer.length;i+=8192)binary+=String.fromCharCode(...buffer.subarray(i,i+8192));return await api('/api/ai/attachments',{name:file.name,mime:file.type,data:btoa(binary)});}
-async function aiSend(){const entered=$('ai-prompt').value.trim(),text=entered||(aiAttachments.length?(aiAttachments.some(a=>String(a.mime).startsWith('audio/'))?(aiAudioKind($('ai-audio-kind').value)==='speech'?'Listen to the recording and respond to the spoken request.':'Describe the sounds in this audio, including music and speech when present.'):'Describe the attached image.'):'');if(aiPending||aiRunning(aiConversationValue?.status))return;if(!text)throw new Error('Enter a message or describe what to examine in the attachment.');if(text.length>24000)throw new Error('Keep each message within 24,000 characters.');aiPending=true;$('ai-send').disabled=true;try{const value=await api('/api/ai/chat',{conversationId:aiConversation||undefined,text,attachments:aiAttachments.map(a=>a.id),audioKind:aiAudioKind($('ai-audio-kind').value),routingMode:aiRoutingMode($('ai-routing-mode').value),...aiHistoryChatOptions(),...aiOverride($('ai-model-override').value)});aiConversation=value.id;aiConversationValue=value;aiHistoryContextReset=false;$('ai-prompt').value='';aiAttachments=[];aiRenderAttachments();aiRenderConversation(value);await aiPoll();}finally{aiPending=false;$('ai-send').disabled=aiRunning(aiConversationValue?.status);}}
+let aiChatSubmission=null;
+const aiChatSubmissionKey='interlinked.assistant.pending-request.v1';
+function aiChatRequest(argumentsValue){
+ const key=JSON.stringify(argumentsValue),stored=aiChatSubmission||JSON.parse(sessionStorage.getItem(aiChatSubmissionKey)||'null');
+ if(stored){const {requestId,...prior}=stored.body||{};if(!/^[a-f0-9]{32}$/.test(requestId)||JSON.stringify(prior)!==stored.key)throw new Error('The retained Assistant request needs review before it can be resent.');if(stored.key===key){aiChatSubmission=stored;return stored;}}
+ const value={key,body:{...JSON.parse(key),requestId:crypto.randomUUID().replaceAll('-','')}};
+ // Store before dispatch; reload and transport retries must reuse this exact ID.
+ sessionStorage.setItem(aiChatSubmissionKey,JSON.stringify(value));aiChatSubmission=value;return value;
+}
+function aiChatRequestAcknowledged(value){
+ if(aiChatSubmission?.body.requestId===value.body.requestId){sessionStorage.removeItem(aiChatSubmissionKey);aiChatSubmission=null;}
+}
+
+async function aiSend(){const entered=$('ai-prompt').value.trim(),text=entered||(aiAttachments.length?(aiAttachments.some(a=>String(a.mime).startsWith('audio/'))?(aiAudioKind($('ai-audio-kind').value)==='speech'?'Listen to the recording and respond to the spoken request.':'Describe the sounds in this audio, including music and speech when present.'):'Describe the attached image.'):'');if(aiPending||aiRunning(aiConversationValue?.status))return;if(!text)throw new Error('Enter a message or describe what to examine in the attachment.');if(text.length>24000)throw new Error('Keep each message within 24,000 characters.');const override=aiOverride($('ai-model-override').value);aiPending=true;$('ai-send').disabled=true;try{const submission=aiChatRequest({conversationId:aiConversationForSelection(aiConversation,aiConversationValue,override),text,attachments:aiAttachments.map(a=>a.id),audioKind:aiAudioKind($('ai-audio-kind').value),routingMode:aiRoutingMode($('ai-routing-mode').value),...aiHistoryChatOptions(),...override});const value=await api('/api/ai/chat',submission.body);aiChatRequestAcknowledged(submission);aiConversation=value.id;aiConversationValue=value;aiHistoryContextReset=false;$('ai-prompt').value='';aiAttachments=[];aiRenderAttachments();aiRenderConversation(value);await aiPoll();}finally{aiPending=false;$('ai-send').disabled=aiRunning(aiConversationValue?.status);}}
 async function aiSearch(){const result=await api('/api/ai/search',{query:$('ai-search-query').value.trim()});$('ai-search-results').replaceChildren();for(const hit of Array.isArray(result)?result:result.results||result.hits||[]){const card=aiElement('article','ai-search-hit');card.append(aiElement('strong','',[hit.projectId,hit.path].filter(Boolean).join(' / ')),aiElement('p','',hit.excerpt||hit.text||''),aiElement('small','',hit.stale?'Stale source snapshot':'Snapshot '+(hit.sha256||hit.snapshotId||'recorded')));$('ai-search-results').append(card);}if(!$('ai-search-results').children.length)$('ai-search-results').textContent='No matching approved text.';}
 async function aiStartTask(){const permissions=['read'];if($('ai-allow-write').checked)permissions.push('write');if($('ai-allow-check').checked)permissions.push('check');const value=await api('/api/ai/tasks/start',{projectId:$('ai-task-project').value,prompt:$('ai-task-prompt').value.trim(),permissions,checkProfiles:permissions.includes('check')?Array.from($('ai-check-profiles').selectedOptions).map(x=>x.value):[],maxSteps:Number($('ai-max-steps').value),timeoutSeconds:Number($('ai-timeout').value),executionHost:$('ai-execution').value,routingMode:aiRoutingMode($('ai-task-routing-mode').value),requestId:crypto.randomUUID().replaceAll('-',''),...aiOverride($('ai-task-model-override').value)});aiTask=value.id||value.taskId;await aiPoll();}
 async function aiReadTask(){const id=aiTask,sequence=++aiTaskSequence,revision=aiTaskRevision();if(!id)return;const value=await api('/api/ai/task?id='+encodeURIComponent(id));if(id!==aiTask||sequence!==aiTaskSequence)return;aiTaskValue=value;aiTaskDetailRevision=revision;const model=aiTaskModel(value);$('ai-task-detail').hidden=false;$('ai-task-title').textContent=model.title;$('ai-task-status').textContent=model.status;$('ai-task-summary').textContent=[value.error||value.summary||value.queueReason||'',aiRouteText(value)].filter(Boolean).join(' · ');$('ai-task-review').textContent='Independent review: '+model.review;$('ai-task-result').textContent=JSON.stringify(value.result||{baseline:value.baseline,checks:value.checks,events:value.events},null,2);$('ai-task-cancel').disabled=!model.running&&!model.recoverable;$('ai-task-reconcile').hidden=!model.recoverable;$('ai-task-reconcile').disabled=!model.recoverable;$('ai-task-apply').disabled=!model.canApply;}
@@ -847,7 +864,10 @@ function configurationDescribe(value){
 // END MASTER MODELS
 
 // BEGIN MASTER INTERFACE
-let masterSnapshot=null,masterVisible=false,masterBusy=false,masterSettingsLoaded=false,masterPollBusy=false,masterFrameBusy=false,masterLastFrame=0,masterFrameError='',masterFrameSequence=0,masterSourcesKey='';
+let masterSnapshot=null,masterVisible=false,masterBusy=false,masterSettingsLoaded=false,masterPollBusy=false,masterSourcesKey='';
+let masterFrameRequest=null,masterDecodePending=false,masterPaintTag=null,masterLastFrame=0,masterPaintObservedAt=null,masterFrameError='';
+let masterPreviewStarted=null,masterAnimationFrame=null;
+const masterPreviewPaints=[];
 const masterEvidenceOpen=new Set();
 const masterDrafts={display:{dirty:false,revision:null},capture:{dirty:false,revision:null},projects:{dirty:false,revision:null,rows:[]}};
 let masterConflict=null,masterAttentionQueue=null,masterAttentionBusy=false,masterAttentionReading=false;
@@ -863,7 +883,8 @@ function masterSetView(enabled){
  masterVisible=!!enabled;$('master-view').hidden=!enabled;$('library-shell').hidden=enabled;$('library-hub-bar').hidden=enabled;
  for(const [id,on] of [['master-view-tab',enabled],['library-view-tab',!enabled]]){$(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',String(on));}
  document.body.classList.toggle('master-open',enabled);
- if(enabled){masterPoll().catch(masterError);masterFetchFrame().catch(masterError);masterPollAttention().catch(masterError);}
+ if(enabled){masterPoll().catch(masterError);masterStartPreview();masterPollAttention().catch(masterError);}
+ else masterPausePreview();
 }
 function masterRenderProjects(){
  const rows=masterSnapshot?.projects||[];$('master-project-count').textContent=String(rows.length).padStart(2,'0');$('master-projects').replaceChildren();
@@ -948,9 +969,9 @@ function masterRender(){
  $('master-display-message').textContent=retry+message+(lastError&&!message.includes(lastError)?' Last error: '+lastError:'');
  $('master-display-led').className='master-led '+(connected?'active':connectionPending?'attention':'');$('master-connect').disabled=masterBusy||connected||connectionPending||desired||!!s.demo;$('master-disconnect').disabled=masterBusy||!!s.demo||!(connected||desired||connectionPending);
  $('master-connect').textContent=['unavailable','failed'].includes(phase)?'Retry display':'Connect display';
- $('master-screen-title').textContent=s.settings?.layout==='violet_web'?'Violet Web':'The command deck';
+ $('master-screen-title').textContent=s.settings?.layout==='violet_web'?'Violet Web':s.settings?.layout==='violet_focus'?'Violet Focus':'The command deck';
  const stats=display.stats||s.stats||display;$('master-fps').textContent='DELIVERY FPS '+(connected&&Number.isFinite(stats.deliveredFps)?stats.deliveredFps.toFixed(1):'—');$('master-dropped').textContent='DROPPED '+(Number.isFinite(stats.droppedFrames)?stats.droppedFrames:'—');
- $('master-preview-fps').textContent='PREVIEW FPS '+(Number.isFinite(stats.renderFps)?stats.renderFps.toFixed(1):'—');
+ $('master-render-fps').textContent='RENDER FPS '+(Number.isFinite(stats.renderFps)?stats.renderFps.toFixed(1):'—');
  $('master-cpu').textContent=masterTemperature(s.temperatures?.cpu);$('master-gpu').textContent=masterTemperature(s.temperatures?.gpu);
  $('master-sensor-note').textContent=s.temperatures?.message||s.temperatures?.reason||(($('master-cpu').textContent==='—'||$('master-gpu').textContent==='—')?'Unverified or unavailable readings stay blank.':'Live verified readings · '+masterWhen(s.temperatures?.observedAt));
  $('master-enable-sensors').disabled=masterBusy||!connected||!!s.demo;
@@ -1055,16 +1076,91 @@ async function configurationRestore(){
  }catch(error){configurationPreview=null;configurationMessage('Restore was not confirmed. Review the current history before trying again. '+String(error.message||error));throw error;}
  finally{configurationBusy=false;}
 }
+function masterStartPreview(){
+ if(masterAnimationFrame!==null || !masterVisible || document.hidden || stopped)return;
+ let nextFrameAt=performance.now();
+ function tick(now){
+  if(!masterVisible || document.hidden || stopped){masterAnimationFrame=null;return;}
+  masterAnimationFrame=requestAnimationFrame(tick);
+  // Display timestamps can fall a fraction of a millisecond before the deadline.
+  if(now+0.5<nextFrameAt)return;
+  const fps=masterSnapshot?.settings?.fps;
+  const period=1000/([5,10,15,30].includes(fps)?fps:30);
+  const interval=masterFrameError?Math.max(100,period):period;
+  nextFrameAt+=interval;
+  if(nextFrameAt<=now)nextFrameAt=now+interval;
+  masterFetchFrame().catch(masterError);
+ }
+ tick(nextFrameAt);
+}
+function masterPausePreview(){
+ if(masterAnimationFrame!==null){cancelAnimationFrame(masterAnimationFrame);masterAnimationFrame=null;}
+ if(masterFrameRequest){masterFrameRequest.abort();masterFrameRequest=null;}
+ masterPreviewStarted=null;
+ masterPreviewPaints.length=0;
+ $('master-preview-fps').textContent='PREVIEW FPS —';
+}
+function masterPreviewRate(now){
+ while(masterPreviewPaints.length && masterPreviewPaints[0]<=now-2000)masterPreviewPaints.shift();
+ if(masterPreviewStarted===null || !masterPaintTag || now-masterPreviewStarted<1000)return '—';
+ return (masterPreviewPaints.length*1000/Math.min(2000,now-masterPreviewStarted)).toFixed(1);
+}
+function masterFrameFailed(message){
+ masterFrameError=message;
+ if(!masterLastFrame){
+  $('master-frame-empty').hidden=false;
+  $('master-frame-empty').querySelector('strong').textContent=message;
+ }
+}
 async function masterFetchFrame(){
- if(masterFrameBusy||!masterVisible||document.hidden||stopped)return;masterFrameBusy=true;const sequence=++masterFrameSequence;
+ if(masterFrameRequest || masterDecodePending || !masterVisible || document.hidden || stopped)return;
+ const request=new AbortController();
+ masterFrameRequest=request;
+ if(masterPreviewStarted===null)masterPreviewStarted=performance.now();
+ const deadline=setTimeout(()=>{
+  if(masterFrameRequest!==request)return;
+  masterFrameRequest=null;
+  request.abort();
+  masterFrameFailed('Preview timed out. Retrying.');
+ },2000);
  try{
-  const response=await fetch('/api/master/frame',{headers:{'X-INTERLINKED-Token':token},cache:'no-store'});
+  const headers={'X-INTERLINKED-Token':token};
+  if(masterPaintTag)headers['If-None-Match']=masterPaintTag;
+  const response=await fetch('/api/master/frame',{headers,cache:'no-store',signal:request.signal});
+  if(request.signal.aborted)return;
+  if(response.status===304){masterFrameError='';return;}
   if(!response.ok)throw new Error(response.status===503?'Renderer not available yet.':'The frame could not be loaded.');
   if(!(response.headers.get('Content-Type')||'').startsWith('image/jpeg'))throw new Error('Unexpected frame format.');
-  const blob=await response.blob();if(blob.size>691136)throw new Error('Frame exceeds the LCD image limit.');
-  const bitmap=await createImageBitmap(blob);try{if(bitmap.width!==480||bitmap.height!==480)throw new Error('Expected a 480 × 480 frame.');if(sequence===masterFrameSequence&&masterVisible){const context=$('master-preview').getContext('2d');if(context){context.drawImage(bitmap,0,0);masterLastFrame=Date.now();masterFrameError='';$('master-frame-empty').hidden=true;}}}finally{bitmap.close();}
- }catch(error){masterFrameError=String(error.message||error);if(!masterLastFrame){$('master-frame-empty').hidden=false;$('master-frame-empty').querySelector('strong').textContent=masterFrameError;}}
- finally{masterFrameBusy=false;}
+  const tag=response.headers.get('ETag');
+  if(tag && tag===masterPaintTag){masterFrameError='';return;}
+  const blob=await response.blob();
+  if(request.signal.aborted)return;
+  if(blob.size>691136)throw new Error('Frame exceeds the LCD image limit.');
+  // AbortController bounds HTTP and body reads. Bitmap decoding cannot be
+  // aborted, so keep one decode slot even if the view closes in the meantime.
+  clearTimeout(deadline);
+  masterDecodePending=true;
+  let bitmap;
+  try{
+   bitmap=await createImageBitmap(blob);
+   if(request.signal.aborted || !masterVisible || document.hidden || stopped)return;
+   if(bitmap.width!==480 || bitmap.height!==480)throw new Error('Expected a 480 × 480 frame.');
+   const context=$('master-preview').getContext('2d');
+   if(!context)throw new Error('Preview canvas unavailable.');
+   context.drawImage(bitmap,0,0);
+   masterPaintTag=tag;
+   masterPaintObservedAt=response.headers.get('X-INTERLINKED-Frame-Observed-At');
+   masterLastFrame=Date.now();
+   if(tag)masterPreviewPaints.push(performance.now());
+   masterFrameError='';
+   $('master-frame-empty').hidden=true;
+  }finally{masterDecodePending=false;bitmap?.close();}
+ }catch(error){
+  if(!request.signal.aborted)masterFrameFailed(String(error.message||error));
+ }finally{
+  clearTimeout(deadline);
+  if(masterFrameRequest===request)masterFrameRequest=null;
+ }
 }
 // END MASTER INTERFACE
 if($('master-view')){
@@ -1085,13 +1181,22 @@ if($('master-view')){
  $('master-attention-refresh').addEventListener('click',()=>masterPollAttention().catch(masterError));
  $('master-capture-window').addEventListener('change',()=>{const selected=(masterSnapshot?.captureSources||[]).find(v=>String(v.id)===$('master-capture-window').value);if(selected?.bounds)for(const key of ['x','y','width','height'])$('master-capture-'+key).value=String(selected.bounds[key]??0);$('master-capture-enabled').checked=false;});
  $('master-black-pad').addEventListener('click',masterOpenCapturePad);$('master-close-pad').addEventListener('click',masterCloseCapturePad);
- setInterval(()=>{if(masterVisible&&!stopped)masterPoll().catch(error=>{masterError(error);$('master-source-status').textContent='CONNECTION LOST';$('master-source-status').className='master-status danger';});},1500);
+ setInterval(()=>{if(masterVisible&&!document.hidden&&!stopped)masterPoll().catch(error=>{masterError(error);$('master-source-status').textContent='CONNECTION LOST';$('master-source-status').className='master-status danger';});},1500);
  setInterval(()=>{if(masterVisible&&!document.hidden&&!stopped)masterPollAttention().catch(masterError);},3000);
- setInterval(()=>masterFetchFrame(),100);
- setInterval(()=>{if(masterVisible)$('master-frame-age').textContent=masterFrameAge(masterSnapshot?.display,masterLastFrame,masterFrameError);},1000);
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)masterPausePreview();
+  else if(masterVisible){masterStartPreview();masterPoll().catch(masterError);}
+ });
+ globalThis.addEventListener('pagehide',masterPausePreview);
+ setInterval(()=>{
+  if(!masterVisible || document.hidden || stopped)return;
+  $('master-preview-fps').textContent='PREVIEW FPS '+masterPreviewRate(performance.now());
+  $('master-frame-age').textContent=masterFrameAge({frameObservedAt:masterPaintObservedAt},masterLastFrame,masterFrameError);
+ },1000);
  if(new URLSearchParams(location.search).get('view')==='master')masterSetView(true);
 }
 if($('configuration-dialog')){
+ if($('ai-context-settings-open'))$('ai-context-settings-open').addEventListener('click',()=>{$('configuration-dialog').close();aiSetView();aiTab('models');$('ai-context-profiles')?.scrollIntoView?.({block:'start'});});
  $('configuration-open').addEventListener('click',()=>configurationOpen(masterVisible?'master':'library').catch(error=>configurationMessage(error.message)));
  $('configuration-close').addEventListener('click',()=>{$('configuration-dialog').close();configurationSequence++;configurationPreview=null;$('configuration-restore').disabled=true;});
  $('configuration-scope').addEventListener('change',()=>configurationHistory());$('configuration-refresh').addEventListener('click',()=>configurationHistory());
