@@ -953,6 +953,12 @@
       "sha256": "8734b334584b094acfe9416f988cae9232bcea18707b8c384ae78da6e5ff9024"
     },
     {
+      "path": "repository/desktop/Build-VioletMonitor.ps1",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 2544,
+      "sha256": "cf11abd4deee879646a1c2ee4810a1ff44bef39f10ce34a8e5520ac290597250"
+    },
+    {
       "path": "repository/desktop/CoolerStartupSetup.cs",
       "origin": "Reviewed cooler startup source and isolated fixtures",
       "bytes": 24894,
@@ -1117,8 +1123,8 @@
     {
       "path": "repository/desktop/README.md",
       "origin": "reviewed WebView2 desktop host, tests and guarded publication",
-      "bytes": 39568,
-      "sha256": "54c4137a988a5a070937ed0df78a66d0f36c5af70ce01d7bc65592084199d02c"
+      "bytes": 41530,
+      "sha256": "b66aa96cea0d19d212e8dfe7980a0e90b250d15a7cdee83598107af23855ddc0"
     },
     {
       "path": "repository/desktop/SensorStartup.cs",
@@ -1229,6 +1235,12 @@
       "sha256": "3e20e9100e2fc52981380884a332eeab679dd37e8b2a6285784bf742f4191656"
     },
     {
+      "path": "repository/desktop/Test-VioletMonitor.ps1",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 8231,
+      "sha256": "9e6f03ac24b84fb963fa7d5a787f50fcf2d5bb87f687100f2810f46e73b9b15d"
+    },
+    {
       "path": "repository/desktop/Test-VioletWebPolish.ps1",
       "origin": "Authored native Violet Web contract fixture",
       "bytes": 2024,
@@ -1245,6 +1257,30 @@
       "origin": "Reviewed native Violet animation resource, playback and tests",
       "bytes": 32014,
       "sha256": "7ac5595cd1a16fd093b6b709c4ae0b7c239c620d883c06b7aea2d44a139a2528"
+    },
+    {
+      "path": "repository/desktop/VioletMonitor.cs",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 8731,
+      "sha256": "21b3bc4de4eedbdd875d1511dcad3097d14d5fda5bf02ef634111b1ec824c295"
+    },
+    {
+      "path": "repository/desktop/VioletMonitorArtwork.cs",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 9623,
+      "sha256": "3d9e0791dc089e7a9f2c0321e842d5f419c0e1a096bfc29b887c268b133071ec"
+    },
+    {
+      "path": "repository/desktop/VioletMonitorData.cs",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 14180,
+      "sha256": "cdbf6775cf4f54cc35542b87d4f302944573bd1f1e8dc9d4054376cfa7fee3c0"
+    },
+    {
+      "path": "repository/desktop/VioletMonitorScene.cs",
+      "origin": "Standalone Violet Web monitor display and native verification",
+      "bytes": 16998,
+      "sha256": "15549fbb72fc77fb3079079dac79f9d98c6ac2cb0a234cd58fbe0d3f8a374623"
     },
     {
       "path": "repository/desktop/VioletStatusFixture.cs",
@@ -1998,8 +2034,8 @@
     }
   ],
   "summary": {
-    "files": 332,
-    "bytes": 5299743,
+    "files": 338,
+    "bytes": 5362012,
     "pythonSourcesParsed": 140
   },
   "preservedBaseline": "The original import manifests remain exact. Superseded imported bytes are retained by SHA-256 under repository/provenance.",

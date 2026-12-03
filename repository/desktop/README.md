@@ -24,6 +24,21 @@ Download the official `Microsoft.Web.WebView2` **1.0.4314.35** NuGet archive fro
 
 Use an absent or empty output folder. `-VioletAtlas` is mandatory and must identify the approved transparent 1536 × 2288 v2 character atlas. The build compiles the desktop host and isolated worker, copies this private artwork as `Violet.png`, embeds a generated Matrix-style application icon and writes the strict ten-member package `DESKTOP-CHECKSUMS.json`. Preserve the included Microsoft license and notices. Artwork, compiled binaries and dependencies stay outside Git. Deploy only with the separate guarded publisher after checks pass and the production service/session locks are free.
 
+## Violet Web on a monitor
+
+Open **Violet Monitor.exe** while INTERLINKED is running. Move its window onto the monitor you want, then press **F11** or double-click the picture for full screen. **Esc** restores the window. The **View** menu, available by right-click in full screen, offers **1920 × 1080** (key **1**) and **2560 × 1440** (key **2**). Both modes draw the interface at the selected resolution and fit the 16:9 picture to the window. The initial resolution follows the screen under the pointer when the viewer opens.
+
+The standalone Windows viewer reads the current user's `%LOCALAPPDATA%\INTERLINKED\MASTER-status\snapshot.json`. Project cards, observed working chats, loaded models, node request counts and available local temperatures use the existing feed. The feed omits individual chat titles, GPU load, VRAM and MSI temperatures. A dash marks an unavailable reading. Closing the viewer releases its window and animation resources. The installed MASTER worker continues to own the cooler.
+
+Build the viewer in a local output folder with the .NET Framework x64 compiler. Supply the reviewed Violet v1.2.0 artwork directory to embed the aperture plate and animated states. A source-only build uses the installed Violet atlas as a fallback.
+
+```powershell
+.\repository\desktop\Build-VioletMonitor.ps1 -OutputDirectory .\outputs\VioletMonitor
+powershell.exe -NoProfile -File .\repository\desktop\Test-VioletMonitor.ps1 -Executable '.\outputs\VioletMonitor\Violet Monitor.exe' -OutputDirectory .\.handoff\monitor-check
+```
+
+For the artwork shown on the cooler, follow the [Violet cooler v1.2.0 build instructions](https://github.com/bug220r-lab/interlinked/blob/7992280a98aeba3c0e07d7450107d9f264faa92c/repository/desktop/releases/violet-cooler/README.md). Pass the resulting `build-inputs` directory to the monitor builder using `-ArtworkDirectory` and a fresh output folder. The builder checks all seven resource hashes before embedding them.
+
 ## MASTER command deck
 
 The cooler supports three selectable layouts while retaining the approved Violet
