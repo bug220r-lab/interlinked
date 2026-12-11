@@ -10,6 +10,8 @@ This is a source snapshot of an existing installation. Several helpers deliberat
 
 ## Components
 
+- **Native model sessions:** a source candidate for registered V5/VIOLET startup, secure credential loading, protocol preflight, optional monitor and owned cleanup inside the AI workspace. See the [native sessions guide](repository/app/NATIVE-SESSIONS.md). Windows publication and live acceptance remain separate.
+
 - **AI workspace:** source support for calibrated local-model routing, approved project context, isolated workers with independent review, paired MSI nodes, and image/audio/voice controls. See the [AI workspace guide](repository/app/AI-WORKSPACE.md). Package testing, installation, MSI pairing and live microphone acceptance are separate checks.
 
 - **StarNet connector:** explicit CLI handoffs for approved project copies and verified library-catalog data. It uses the existing StarNet station, retains operation and run receipts, and leaves checks, review, application and MSI save as separate outcomes. See the [StarNet integration guide](repository/starnet/README.md). The connector does not automatically start a station or change agent permissions.

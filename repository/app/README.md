@@ -1,6 +1,16 @@
 # INTERLINKED interface and local service
 
-The current source requires the exact twenty-eight-member v11 GUI seal, including
+## Native sessions candidate
+
+The AI workspace now includes registered native V5/VIOLET session controls. This
+source candidate requires an exact thirty-member v12 GUI seal, including
+`interlinked_native_launcher.py` and `native_launcher_worker.py`. The v11 and
+earlier descriptions below record historical baselines. Read [native session
+setup, ownership and acceptance](NATIVE-SESSIONS.md) before integration. No
+installed kit, model profile or active runtime is changed by this source update.
+
+
+The previous source baseline required the exact twenty-eight-member v11 GUI seal, including
 the AI workspace, restricted local AI plugin transport, five history modules,
 and the context-profile Python and web companions.
 The v7 seal described below is historical baseline evidence. See

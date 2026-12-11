@@ -20,10 +20,11 @@ The package uses the existing MSI font files to preserve their exact version. Th
 
 ## Desktop publication on THIS-MACHINE
 
-The current source requires a 28-member v11 GUI seal and the matching
-42-member desktop publication plan (43 with the explicit launcher migration).
-The new runtime members are `interlinked_ai_context.py` and `web/ai_context.js`.
-The exact 26-member v10 seal remains valid as an installed baseline. The
+The native-session source candidate requires a 30-member v12 GUI seal and the
+matching 44-member desktop publication plan (45 with the explicit launcher
+migration). The two added runtime members are `interlinked_native_launcher.py`
+and `native_launcher_worker.py`. Exact historical v11 (28 members) and v10
+(26 members) remain valid installed baselines. The
 standalone History storage migration helper is outside the desktop publication
 plan. The release descriptions below preserve the earlier package history.
 Rebuild and review current application and node packages
@@ -46,7 +47,7 @@ evidence.
 
 The full matched application/worker package is required for this release.
 For later rendering updates, the narrow cooler publisher recognizes the exact
-v11 baseline and verifies all 42 plan members with the new launcher pin. Its
+v12 baseline and verifies all 44 plan members with the new launcher pin. Its
 only replacement targets are the worker executable and desktop checksum seal.
 
 The Violet Web polish ships the matching v9 backend and native worker through
@@ -80,13 +81,23 @@ remain recognized. The three added members are `interlinked_ai.py`,
 guards still apply. The standalone MSI node package and per-user TLS transport
 configuration have separate explicit setup. Later paragraphs describe earlier releases.
 
-`Publish-Interlinked-Desktop.ps1` is the local publisher for the fixed THIS-MACHINE/Jude kit. The historical MSI publisher retains its original machine/path provenance. The local publisher takes a reviewed plan and exact plan SHA-256, checks the original 52-file Python/client seal and launcher/index pins, recognizes exact v1–v11 installed GUI baseline schemas and requires the prospective v11 GUI and desktop seals. It requires unbound workspace journals and acquires both existing GUI and workflow locks. It refuses held locks, active MW5/folder/Stats journals, and running local MAGIX/MW5/desktop/MASTER-worker processes. It does not stop editing applications on MSI.
+`Publish-Interlinked-Desktop.ps1` is the local publisher for the fixed THIS-MACHINE/Jude kit. The historical MSI publisher retains its original machine/path provenance. The local publisher takes a reviewed plan and exact plan SHA-256, checks the original 52-file Python/client seal and launcher/index pins, recognizes exact v1–v12 installed GUI baseline schemas and requires the prospective v12 GUI and desktop seals. It requires unbound workspace journals and acquires both existing GUI and workflow locks. It refuses held locks, active MW5/folder/Stats journals, and running local MAGIX/MW5/desktop/MASTER-worker processes. It does not stop editing applications on MSI.
 
 The exact added app members are `interlinked_master.py`, `master_hook.py`, `master_bridge.py`, the read-only `interlinked_jobs.py` observer and `interlinked_buddy.py` companion; the desktop package additionally contains `INTERLINKED.Master.Worker.exe`, its configuration and the approved `Violet.png`. The desktop build requires the private approved v2 atlas through `-VioletAtlas`; its seal covers all ten package payloads. Vendor USB/sensor binaries are external installed dependencies, not publication payloads. Device pins, hook trust, telemetry, project registrations and startup preferences are outside Git and this publisher's file allowlist. Adding the observer source does not update the installed setup; publication and actual SSH/status acceptance remain separate actions.
 
 The current publisher pins the accepted Buddy-capable MAGIX launcher. Schema recognition does not authorize launcher migration: the historical all-project launcher, frozen workspace implementation, original client/runtime seal and historical publication helpers remain unchanged. The publisher preserves the accepted launcher rather than including it as a replaceable payload.
 
 The Media inbox report update advances that current launcher dependency pin together with its Buddy module pin and the GUI's launcher pin. Its separately reviewed narrow publisher in ED-IT Buddy updates only the companion module, launcher, GUI dependency pin and Buddy report block, using distinct source and installed snapshots. It retains the exact fifteen-member v7 GUI seal and the installed MASTER, desktop worker, cooler startup and sensor identities. The full desktop and cooler publishers require this accepted launcher after narrow publication; their replacement allowlists are unchanged. Historical deployment pins and provenance manifests remain exact. Active Stats, MW5, folder or MAGIX sessions and desktop/worker processes block publication until normal completion.
+
+Native launcher sessions add a publication guard for the owned
+`INTERLINKED-GUI-State/native-launcher/session.json` journal. A journal permits
+publication only when its phase is `COMPLETED`, `FAILED`, `BLOCKED` or `CANCELLED`
+and `cleanupConfirmed` is the JSON boolean `true`. An active, unknown, malformed
+or unreconciled journal blocks full and cooler-only publication. Closing the UI
+alone does not prove that its model supervisor has stopped. Private profile
+registrations, credentials and session receipts are not publication payloads.
+The v12 change is source work until the Windows publication fixtures and native
+session acceptance have passed; no installed kit is updated by this change.
 
 The default is preflight only. Add `-Apply` to install after the [desktop tests](../desktop/README.md) pass. New files are staged and hash-read back; replacements retain exact backups, and `INTERLINKED.cmd` is checked last. On the first desktop installation, `INTERLINKED-Browser.cmd` preserves the exact previous launcher; subsequent updates preserve that existing browser fallback byte-for-byte. Private plans and receipts belong under ignored `.handoff/`. The publisher does not write project caches, mappings, ownership, reports, media, or the sealed client/runtime.
 

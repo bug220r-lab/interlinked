@@ -26,17 +26,18 @@ $allowed=@('INTERLINKED.cmd','INTERLINKED-Browser.cmd','INTERLINKED-App/interlin
  'INTERLINKED-App/interlinked_history_import.py','INTERLINKED-App/interlinked_history_store.py','INTERLINKED-App/interlinked_history_service.py',
  'INTERLINKED-App/interlinked_history_runtime.py','INTERLINKED-App/interlinked_history_gateway.py',
  'INTERLINKED-App/interlinked_ai_context.py','INTERLINKED-App/web/ai_context.js',
+ 'INTERLINKED-App/interlinked_native_launcher.py','INTERLINKED-App/native_launcher_worker.py',
  'INTERLINKED-App/web/index.html','INTERLINKED-App/web/app.js','INTERLINKED-App/web/style.css',
  'INTERLINKED-Desktop/INTERLINKED.exe','INTERLINKED-Desktop/INTERLINKED.exe.config','INTERLINKED-Desktop/Microsoft.Web.WebView2.Core.dll',
  'INTERLINKED-Desktop/INTERLINKED.Master.Worker.exe','INTERLINKED-Desktop/INTERLINKED.Master.Worker.exe.config','INTERLINKED-Desktop/Violet.png',
  'INTERLINKED-Desktop/Microsoft.Web.WebView2.WinForms.dll','INTERLINKED-Desktop/WebView2Loader.dll','INTERLINKED-Desktop/WebView2-LICENSE.txt',
  'INTERLINKED-Desktop/WebView2-NOTICE.txt','INTERLINKED-Desktop/DESKTOP-CHECKSUMS.json')
 function Fixture {
- param([switch]$V2Baseline,[switch]$V3Baseline,[switch]$V4Baseline,[switch]$V5Baseline,[switch]$V6Baseline,[switch]$V7Baseline,[switch]$V8Baseline,[switch]$V9Baseline,[switch]$V10Baseline,[switch]$DesktopInstalled)
+ param([switch]$V2Baseline,[switch]$V3Baseline,[switch]$V4Baseline,[switch]$V5Baseline,[switch]$V6Baseline,[switch]$V7Baseline,[switch]$V8Baseline,[switch]$V9Baseline,[switch]$V10Baseline,[switch]$V11Baseline,[switch]$V12Baseline,[switch]$DesktopInstalled)
  $workspace=Join-Path $root ([guid]::NewGuid().ToString('N').Substring(0,8));$kit=Join-Path $workspace 'kit';$source=Join-Path $workspace 'source';$receipts=Join-Path $workspace 'receipts'
  foreach($dir in @($kit,$source,$receipts)){[void][IO.Directory]::CreateDirectory($dir)}
  Put (Join-Path $kit 'INTERLINKED.cmd') '@echo OLD'
- if($DesktopInstalled -or $V2Baseline -or $V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($DesktopInstalled -or $V2Baseline -or $V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   Put (Join-Path $kit 'INTERLINKED.cmd') '@echo DESKTOP PREVIOUS'
   Put (Join-Path $kit 'INTERLINKED-Browser.cmd') '@echo OLD'
  }
@@ -45,20 +46,20 @@ function Fixture {
  foreach($name in @('interlinked_gui.py','web/index.html','web/app.js','web/style.css')){
   $path=Join-Path $kit ('INTERLINKED-App/'+$name);if(-not(Test-Path -LiteralPath $path)){Put $path ('fixture '+$name)};$oldFiles[$name]=Digest $path
  }
- if($V2Baseline -or $V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($V2Baseline -or $V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   foreach($name in @('interlinked_controller.py','interlinked_hub.py','interlinked_mw5.py')){
    $path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path
   }
  }
- if($V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   foreach($name in @('interlinked_master.py','master_hook.py','master_bridge.py')){
    $path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path
   }
  }
- if($V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   $name='interlinked_jobs.py';$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path
  }
- if($V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   $name='interlinked_buddy.py';$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path
  }
  Put (Join-Path $kit 'MAGIX-Media-Audit.json') '{"fixture":true}'
@@ -66,28 +67,36 @@ function Fixture {
  if($V2Baseline){$oldSeal.format='interlinked-gui-checksums-v2'}
  if($V3Baseline){$oldSeal.format='interlinked-gui-checksums-v3'}
  if($V4Baseline){$oldSeal.format='interlinked-gui-checksums-v4'}
- if($V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){$oldSeal.format='interlinked-gui-checksums-v5'}
- if($V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){$oldSeal.format='interlinked-gui-checksums-v5'}
+ if($V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   foreach($name in @('interlinked_stats.py','interlinked_stats_process.py')){
    $path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path
   }
   $oldSeal.format='interlinked-gui-checksums-v6'
  }
- if($V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   $name='interlinked_configuration.py';$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path
   $oldSeal.format='interlinked-gui-checksums-v7'
  }
- if($V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   foreach($name in @('interlinked_ai.py','interlinked_ai_node.py','interlinked_ai_workspaces.py')){$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path}
   $oldSeal.format='interlinked-gui-checksums-v8'
  }
- if($V9Baseline -or $V10Baseline){
+ if($V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   foreach($name in @('interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py')){$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path}
   $oldSeal.format='interlinked-gui-checksums-v9'
  }
- if($V10Baseline){
+ if($V10Baseline -or $V11Baseline -or $V12Baseline){
   foreach($name in @('interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py')){$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path}
   $oldSeal.format='interlinked-gui-checksums-v10'
+ }
+ if($V11Baseline -or $V12Baseline){
+  foreach($name in @('interlinked_ai_context.py','web/ai_context.js')){$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path}
+  $oldSeal.format='interlinked-gui-checksums-v11'
+ }
+ if($V12Baseline){
+  foreach($name in @('interlinked_native_launcher.py','native_launcher_worker.py')){$path=Join-Path $kit ('INTERLINKED-App/'+$name);Put $path ('old fixture '+$name);$oldFiles[$name]=Digest $path}
+  $oldSeal.format='interlinked-gui-checksums-v12'
  }
  Json (Join-Path $kit 'INTERLINKED-App/GUI-CHECKSUMS.json') $oldSeal
  foreach($name in @('INTERLINKED-GUI-State/.gui-instance.lock','MAGIX-Workspace-State/.workflow.lock')){Put (Join-Path $kit $name) ''}
@@ -108,13 +117,13 @@ function Fixture {
  $pins['magix_projects.py']=Digest (Join-Path $kit 'magix_projects.py')
  Put (Join-Path $source 'INTERLINKED-App/interlinked_gui.py') ("# Synthetic reviewed GUI`r`nMAGIX_SHA='"+$pins['magix_projects.py']+"'`r`n")
  $newFiles=[ordered]@{}
- foreach($name in @('interlinked_gui.py','interlinked_controller.py','interlinked_hub.py','interlinked_mw5.py','interlinked_master.py','master_hook.py','master_bridge.py','interlinked_jobs.py','interlinked_buddy.py','interlinked_stats.py','interlinked_stats_process.py','interlinked_configuration.py','interlinked_ai.py','interlinked_ai_node.py','interlinked_ai_workspaces.py','interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py','interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py','interlinked_ai_context.py','web/ai_context.js','web/index.html','web/app.js','web/style.css')){
+ foreach($name in @('interlinked_gui.py','interlinked_controller.py','interlinked_hub.py','interlinked_mw5.py','interlinked_master.py','master_hook.py','master_bridge.py','interlinked_jobs.py','interlinked_buddy.py','interlinked_stats.py','interlinked_stats_process.py','interlinked_configuration.py','interlinked_ai.py','interlinked_ai_node.py','interlinked_ai_workspaces.py','interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py','interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py','interlinked_ai_context.py','web/ai_context.js','interlinked_native_launcher.py','native_launcher_worker.py','web/index.html','web/app.js','web/style.css')){
   $newFiles[$name]=Digest (Join-Path $source ('INTERLINKED-App/'+$name))
  }
- Json (Join-Path $source 'INTERLINKED-App/GUI-CHECKSUMS.json') @{format='interlinked-gui-checksums-v11';files=$newFiles;auditSha256=$oldSeal.auditSha256}
+ Json (Join-Path $source 'INTERLINKED-App/GUI-CHECKSUMS.json') @{format='interlinked-gui-checksums-v12';files=$newFiles;auditSha256=$oldSeal.auditSha256}
  $desktopFiles=[ordered]@{};foreach($name in $allowed | Where-Object {$_ -like 'INTERLINKED-Desktop/*' -and $_ -notlike '*/DESKTOP-CHECKSUMS.json'}){$desktopFiles[$name.Substring(20)]=Digest (Join-Path $source $name)}
  Json (Join-Path $source 'INTERLINKED-Desktop/DESKTOP-CHECKSUMS.json') @{format='interlinked-desktop-checksums-v1';files=$desktopFiles}
- if($DesktopInstalled -or $V2Baseline -or $V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline){
+ if($DesktopInstalled -or $V2Baseline -or $V3Baseline -or $V4Baseline -or $V5Baseline -or $V6Baseline -or $V7Baseline -or $V8Baseline -or $V9Baseline -or $V10Baseline -or $V11Baseline -or $V12Baseline){
   foreach($name in $allowed | Where-Object {$_ -like 'INTERLINKED-Desktop/*'}){Put (Join-Path $kit $name) ('previous desktop '+$name)}
  }
  $rows=@();foreach($name in $allowed){$path=Join-Path $kit $name;$rows+=@{path=$name;source=Join-Path $source $name;sha256=Digest (Join-Path $source $name);beforeSha256=$(if(Test-Path -LiteralPath $path){Digest $path}else{$null})}}
@@ -168,7 +177,7 @@ foreach($companion in @('interlinked_stats.py','interlinked_stats_process.py')){
 foreach($baseline in @('v6','v7')){
  $f=if($baseline -eq 'v6'){Fixture -V6Baseline}else{Fixture -V7Baseline}
  $result=Invoke $f -Apply
- Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) ('Existing '+$baseline+' configuration-compatible baseline upgrades with exact hashes')
+ Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) ('Existing '+$baseline+' configuration-compatible baseline upgrades with exact hashes')
 }
 
 $f=Fixture;$before=Digest (Join-Path $f.Context.Kit 'INTERLINKED.cmd');$result=Invoke $f
@@ -225,7 +234,7 @@ $f=Fixture;Reject {Invoke-DesktopPublication -Context $f.Context -ManifestPath $
 $f=Fixture;Reject {Invoke $f -Apply} 'Running MAGIX process blocks publication'
 & $module {function script:Get-Process {param($ErrorAction) @([pscustomobject]@{ProcessName='fixture_editor_closed'})}}
 $f=Fixture;$before=Digest (Join-Path $f.Context.Kit 'INTERLINKED.cmd');$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Complete MASTER, MSI Jobs and Buddy package publishes and readback passes'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Complete MASTER, MSI Jobs and Buddy package publishes and readback passes'
 $receipt=Get-Content $result.receipt -Raw|ConvertFrom-Json
 Check ($receipt.files[-1].path -ceq 'INTERLINKED.cmd') 'New desktop launcher publishes last'
 $wrapperRow=$receipt.files|Where-Object path -ceq 'INTERLINKED.cmd'
@@ -235,24 +244,24 @@ Check (-not $receipt.projectFilesWritten -and -not $receipt.workspaceStateWritte
 Check ((Get-Content (Join-Path $f.Context.Kit 'MAGIX-Workspace-State/multi-binding.json') -Raw|ConvertFrom-Json).status -ceq 'UNBOUND') 'Publication retains workspace binding'
 
 $f=Fixture -DesktopInstalled;$browserBefore=Digest (Join-Path $f.Context.Kit 'INTERLINKED-Browser.cmd');$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED') 'Installed desktop v1 GUI upgrades to the exact v11 context seal'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED') 'Installed desktop v1 GUI upgrades to the exact v12 native-session seal'
 Check ((Digest (Join-Path $f.Context.Kit 'INTERLINKED-Browser.cmd')) -ceq $browserBefore) 'Desktop upgrade preserves existing browser recovery bytes rather than desktop wrapper'
 $f=Fixture -V2Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Existing v2 seven-file GUI upgrades with all companion hashes checked'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Existing v2 seven-file GUI upgrades with all companion hashes checked'
 $installed=Get-Content (Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json') -Raw|ConvertFrom-Json
-Check ($installed.format -ceq 'interlinked-gui-checksums-v11' -and @($installed.files.PSObject.Properties).Count -eq 28) 'Installed MASTER, MSI Jobs and Buddy seal covers exactly twenty-eight app and web files'
+Check ($installed.format -ceq 'interlinked-gui-checksums-v12' -and @($installed.files.PSObject.Properties).Count -eq 30) 'Installed MASTER, MSI Jobs and Buddy seal covers exactly thirty app and web files'
 $f=Fixture -V3Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Existing v3 MASTER baseline upgrades with exact companion hashes checked'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Existing v3 MASTER baseline upgrades with exact companion hashes checked'
 $f=Fixture -V4Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Existing v4 MSI Jobs baseline upgrades with exact companion hashes checked'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Existing v4 MSI Jobs baseline upgrades with exact companion hashes checked'
 $f=Fixture -V5Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Existing v5 Buddy baseline updates with exact companion hashes checked'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Existing v5 Buddy baseline updates with exact companion hashes checked'
 
 $f=Fixture -V8Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Existing v8 AI baseline upgrades to exact v11 context seal'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Existing v8 AI baseline upgrades to exact v12 native-session seal'
 
 $f=Fixture -V9Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Existing v9 bridge baseline upgrades to exact v11 context seal'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Existing v9 bridge baseline upgrades to exact v12 native-session seal'
 foreach($companion in @('interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py')){
  $f=Fixture;$sealPath=Join-Path $f.Source 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $sealPath -Raw|ConvertFrom-Json;$seal.files.PSObject.Properties.Remove($companion);Json $sealPath $seal;Refresh-Plan $f
  Reject {Invoke $f -Apply} ('Missing history seal member is refused: '+$companion)
@@ -356,10 +365,10 @@ Check ((Digest (Join-Path $f.Context.Kit 'INTERLINKED-App/interlinked_buddy.py')
 $f=Fixture;Put (Join-Path $f.Source 'INTERLINKED-App/interlinked_gui.py') ("MAGIX_SHA='"+('f'*64)+"'`r`n");Refresh-GuiSeal $f;Refresh-Plan $f
 Reject {Invoke $f -Apply} 'Ordinary full publication rejects resealed GUI with a wrong retained launcher pin'
 $f=MigrationFixture;$before=$f.Context.LauncherMigration.beforeSha256;$result=Invoke $f
-Check ($result.status -ceq 'PREFLIGHT_PASSED' -and $result.files -eq 43) 'Pin-only launcher migration dry-run accepts exactly forty-three members'
+Check ($result.status -ceq 'PREFLIGHT_PASSED' -and $result.files -eq 45) 'Pin-only launcher migration dry-run accepts exactly forty-five members'
 Check ((Digest (Join-Path $f.Context.Kit 'magix_projects.py')) -ceq $before) 'Migration dry-run preserves installed launcher bytes'
 $result=Invoke $f -Apply;$receipt=Get-Content -LiteralPath $result.receipt -Raw|ConvertFrom-Json
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 43) 'Pin-only launcher migration publishes the complete v11 package'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 45) 'Pin-only launcher migration publishes the complete v12 package'
 Check (-not $receipt.acceptedLauncherUnchanged -and $receipt.launcherMigration.afterSha256 -ceq $f.Context.LauncherMigration.afterSha256) 'Migration receipt reports the exact reviewed before/after transition'
 $row=$receipt.files|Where-Object path -ceq 'magix_projects.py'
 Check ((Digest $row.backup) -ceq $before -and (Digest (Join-Path $f.Context.Kit 'magix_projects.py')) -ceq $row.sha256) 'Migration preserves original launcher provenance and verifies replacement bytes'
@@ -417,23 +426,23 @@ $row=$receipt.files|Where-Object path -ceq 'magix_projects.py'
 Check ($receipt.status -ceq 'PUBLICATION_STOPPED' -and $null -ne $row -and (Digest $row.backup) -ceq $f.Context.LauncherMigration.beforeSha256) 'Interrupted migration retains exact original launcher and partial result evidence'
 Reject {Invoke $f -Apply} 'Interrupted migration cannot silently replay the old baseline'
 
-# v11 context companions have their own exact set; v10 stays historical 26.
+# Context companions remain required in v12; v10 stays historical 26.
 $f=MigrationFixture -V10Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 43) 'Exact historical v10 plus pin-only launcher migration publishes 43 members'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 45) 'Exact historical v10 plus pin-only launcher migration publishes 45 members'
 $f=Fixture -V10Baseline;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 42) 'Exact historical v10 baseline upgrades to v11 with 42 ordinary members'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Exact historical v10 baseline upgrades to v12 with 44 ordinary members'
 $installed=Get-Content (Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json') -Raw|ConvertFrom-Json
-Check ($installed.format -ceq 'interlinked-gui-checksums-v11' -and @($installed.files.PSObject.Properties).Count -eq 28) 'New v11 seal has exactly 28 members'
+Check ($installed.format -ceq 'interlinked-gui-checksums-v12' -and @($installed.files.PSObject.Properties).Count -eq 30) 'New v12 seal has exactly 30 members'
 Refresh-Plan $f;$result=Invoke $f -Apply
-Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED') 'Later exact v11 baseline remains accepted'
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED') 'Later exact v12 baseline remains accepted'
 foreach($companion in @('interlinked_ai_context.py','web/ai_context.js')){
  $f=Fixture -V10Baseline;$sealPath=Join-Path $f.Source 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $sealPath -Raw|ConvertFrom-Json
  $seal.files.PSObject.Properties.Remove($companion);Json $sealPath $seal;Refresh-Plan $f
- Reject {Invoke $f -Apply} ('Missing v11 prospective companion rejected: '+$companion)
+ Reject {Invoke $f -Apply} ('Missing v12 prospective context companion rejected: '+$companion)
  $f=Fixture -V10Baseline;Put (Join-Path $f.Source ('INTERLINKED-App/'+$companion)) 'tampered after seal';Refresh-Plan $f
- Reject {Invoke $f -Apply} ('Unsealed v11 companion bytes rejected: '+$companion)
+ Reject {Invoke $f -Apply} ('Unsealed v12 context companion bytes rejected: '+$companion)
  $f=Fixture -V10Baseline;$f.Rows=@($f.Rows|Where-Object {$_.path -cne ('INTERLINKED-App/'+$companion)});Refresh-Plan $f
- Reject {Invoke $f -Apply} ('Missing v11 publication member rejected: '+$companion)
+ Reject {Invoke $f -Apply} ('Missing v12 context publication member rejected: '+$companion)
 }
 $f=Fixture -V10Baseline;$path=Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
 Put (Join-Path $f.Context.Kit 'INTERLINKED-App/interlinked_ai_context.py') 'extra v10 file'
@@ -441,8 +450,60 @@ $seal.files|Add-Member -NotePropertyName interlinked_ai_context.py -NoteProperty
 Json $path $seal;Refresh-Plan $f
 Reject {Invoke $f -Apply} 'Historical v10 cannot silently grow to 27 members'
 $f=Fixture -V10Baseline;$path=Join-Path $f.Source 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
-$seal.format='interlinked-gui-checksums-v10';$seal.files.PSObject.Properties.Remove('interlinked_ai_context.py');$seal.files.PSObject.Properties.Remove('web/ai_context.js');Json $path $seal;Refresh-Plan $f
-Reject {Invoke $f -Apply} 'Prospective exact v10 is refused after v11 release'
+$seal.format='interlinked-gui-checksums-v10';$seal.files.PSObject.Properties.Remove('interlinked_ai_context.py');$seal.files.PSObject.Properties.Remove('web/ai_context.js');$seal.files.PSObject.Properties.Remove('interlinked_native_launcher.py');$seal.files.PSObject.Properties.Remove('native_launcher_worker.py');Json $path $seal;Refresh-Plan $f
+Reject {Invoke $f -Apply} 'Prospective exact v10 is refused after v12 release'
+
+# Exact v11 remains an installed baseline; v12 cannot omit either native helper.
+$f=Fixture -V11Baseline;$result=Invoke $f -Apply
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Exact historical v11 baseline upgrades to v12 with 44 ordinary members'
+$f=Fixture -V12Baseline;$result=Invoke $f -Apply
+Check ($result.status -ceq 'DESKTOP_PUBLISHED_HASH_VERIFIED' -and $result.files -eq 44) 'Exact installed v12 baseline supports a later reviewed publication'
+foreach($companion in @('interlinked_native_launcher.py','native_launcher_worker.py')){
+ $f=Fixture -V11Baseline;$path=Join-Path $f.Source 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
+ $seal.files.PSObject.Properties.Remove($companion);Json $path $seal;Refresh-Plan $f
+ Reject {Invoke $f -Apply} ('Missing v12 prospective native helper rejected: '+$companion)
+ $f=Fixture -V11Baseline;Put (Join-Path $f.Source ('INTERLINKED-App/'+$companion)) 'unsealed native helper';Refresh-Plan $f
+ Reject {Invoke $f -Apply} ('Unsealed v12 native helper bytes rejected: '+$companion)
+ $f=Fixture -V11Baseline;$f.Rows=@($f.Rows|Where-Object {$_.path -cne ('INTERLINKED-App/'+$companion)});Refresh-Plan $f
+ Reject {Invoke $f -Apply} ('Missing v12 native publication member rejected: '+$companion)
+ $f=Fixture -V12Baseline;$path=Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
+ $seal.files.PSObject.Properties.Remove($companion);Json $path $seal;Refresh-Plan $f
+ Reject {Invoke $f -Apply} ('Incomplete installed v12 native seal rejected: '+$companion)
+}
+$f=Fixture -V11Baseline;$path=Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
+Put (Join-Path $f.Context.Kit 'INTERLINKED-App/interlinked_native_launcher.py') 'extra v11 file'
+$seal.files|Add-Member -NotePropertyName interlinked_native_launcher.py -NotePropertyValue (Digest (Join-Path $f.Context.Kit 'INTERLINKED-App/interlinked_native_launcher.py'))
+Json $path $seal;Refresh-Plan $f
+Reject {Invoke $f -Apply} 'Historical v11 cannot silently grow to 29 members'
+$f=Fixture -V12Baseline;$path=Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
+Put (Join-Path $f.Context.Kit 'INTERLINKED-App/unreviewed.py') 'unreviewed source'
+$seal.files|Add-Member -NotePropertyName unreviewed.py -NotePropertyValue (Digest (Join-Path $f.Context.Kit 'INTERLINKED-App/unreviewed.py'))
+Json $path $seal;Refresh-Plan $f
+Reject {Invoke $f -Apply} 'Installed v12 cannot silently grow to 31 members'
+$f=Fixture -V11Baseline;$path=Join-Path $f.Source 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
+$seal.format='interlinked-gui-checksums-v11';$seal.files.PSObject.Properties.Remove('interlinked_native_launcher.py');$seal.files.PSObject.Properties.Remove('native_launcher_worker.py');Json $path $seal;Refresh-Plan $f
+Reject {Invoke $f -Apply} 'Prospective exact v11 is refused after v12 release'
+
+# Native session cleanup stays authoritative even after the UI has exited.
+foreach($phase in @('VERIFYING','STARTING','WAITING_READY','PROTOCOL','MONITOR','CLIENT','RUNNING','STOPPING','RECOVERY_REQUIRED','UNKNOWN')){
+ $f=Fixture -V12Baseline;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') @{format='interlinked-native-session-v1';phase=$phase;cleanupConfirmed=$true}
+ Reject {Invoke $f -Apply} ('Desktop publication refuses unfinished native session: '+$phase)
+}
+foreach($phase in @('COMPLETED','FAILED','BLOCKED','CANCELLED')){
+ $f=Fixture -V12Baseline;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') @{format='interlinked-native-session-v1';phase=$phase;cleanupConfirmed=$false}
+ Reject {Invoke $f -Apply} ('Desktop publication refuses unconfirmed native cleanup: '+$phase)
+ $f=Fixture -V12Baseline;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') @{format='interlinked-native-session-v1';phase=$phase;cleanupConfirmed=$true}
+ $result=Invoke $f
+ Check ($result.status -ceq 'PREFLIGHT_PASSED') ('Desktop publication accepts confirmed terminal native cleanup: '+$phase)
+}
+foreach($bad in @(
+ @{format='interlinked-native-session-v1';phase='COMPLETED';cleanupConfirmed='true'},
+ @{format='interlinked-native-session-v1';phase='COMPLETED'},
+ @{format='unknown';phase='COMPLETED';cleanupConfirmed=$true}
+)){
+ $f=Fixture -V12Baseline;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') $bad
+ Reject {Invoke $f -Apply} 'Desktop publication refuses malformed native cleanup evidence'
+}
 
 Json (Join-Path $root 'publication-test-results.json') @{status='PASS';checks=@($checks);count=$checks.Count;scope='Synthetic files, locks, seals and publication only; no production update or MAGIX launched.'}
 [pscustomobject]@{status='PASS';checks=$checks.Count;root=$root}|ConvertTo-Json

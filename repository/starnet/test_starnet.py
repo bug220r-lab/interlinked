@@ -424,6 +424,54 @@ class ComponentLoaderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Connector seal mismatch'):
             L.component_root(self.package)
 
+    def upgrade_v12(self):
+        manifest = S.load(self.app / 'GUI-CHECKSUMS.json')
+        manifest['format'] = 'interlinked-gui-checksums-v12'
+        for name in L.MEMBERS_V12 - L.MEMBERS:
+            path = self.app / name
+            path.write_bytes(b'# synthetic native launcher member\n')
+            manifest['files'][name] = S.sha(path.read_bytes())
+        write(self.app / 'GUI-CHECKSUMS.json', manifest)
+        return manifest
+
+    def test_installed_v12_loader_checks_all_thirty_members(self):
+        manifest = self.upgrade_v12()
+        self.assertEqual(len(manifest['files']), 30)
+        self.assertEqual(L.component_root(self.package), self.app)
+        (self.app / 'native_launcher_worker.py').write_bytes(b'tampered helper')
+        with self.assertRaisesRegex(ValueError, 'GUI seal mismatch'):
+            L.component_root(self.package)
+
+    def test_v12_cannot_omit_either_native_helper(self):
+        for name in sorted(L.MEMBERS_V12 - L.MEMBERS):
+            with self.subTest(name=name):
+                manifest = self.upgrade_v12()
+                del manifest['files'][name]
+                write(self.app / 'GUI-CHECKSUMS.json', manifest)
+                with self.assertRaisesRegex(ValueError, '30 exact'):
+                    L.verify_app(self.app)
+
+    def test_v12_cannot_add_unreviewed_member(self):
+        manifest = self.upgrade_v12()
+        manifest['files']['unreviewed.py'] = '0' * 64
+        write(self.app / 'GUI-CHECKSUMS.json', manifest)
+        with self.assertRaisesRegex(ValueError, '30 exact'):
+            L.verify_app(self.app)
+
+    def test_v11_cannot_grow_with_v12_member(self):
+        manifest = S.load(self.app / 'GUI-CHECKSUMS.json')
+        manifest['files']['native_launcher_worker.py'] = '0' * 64
+        write(self.app / 'GUI-CHECKSUMS.json', manifest)
+        with self.assertRaisesRegex(ValueError, '28 exact'):
+            L.verify_app(self.app)
+
+    def test_unknown_gui_schema_refused(self):
+        manifest = self.upgrade_v12()
+        manifest['format'] = 'interlinked-gui-checksums-v13'
+        write(self.app / 'GUI-CHECKSUMS.json', manifest)
+        with self.assertRaisesRegex(ValueError, 'v11 or v12 seal required'):
+            L.verify_app(self.app)
+
     def test_extra_or_traversing_seal_member_refused(self):
         manifest = S.load(self.app / 'GUI-CHECKSUMS.json')
         manifest['files']['../escape.py'] = '0' * 64

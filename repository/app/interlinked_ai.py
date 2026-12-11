@@ -358,6 +358,9 @@ class AIService:
         self.observations = AIObservations()
         self.closed = threading.Event()
         self.nodes, self.hosts, self.slots, self.cancels = {}, {}, {}, {}
+        # Native-session recovery can reserve local inference before this
+        # service starts background History work. Remote node slots stay separate.
+        self.slots['local'] = getattr(runtime, 'native_inference_slot', threading.Lock())
         self._cooler_resources = {}
         self.events, self.sequence = [], 0
         self.calibration = self.read(self.root / 'calibration.json') if (self.root / 'calibration.json').exists() else {}
