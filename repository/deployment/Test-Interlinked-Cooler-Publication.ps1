@@ -43,14 +43,15 @@ $allowed=@('INTERLINKED.cmd','INTERLINKED-Browser.cmd','INTERLINKED-App/interlin
  'INTERLINKED-Desktop/WebView2Loader.dll','INTERLINKED-Desktop/WebView2-LICENSE.txt','INTERLINKED-Desktop/WebView2-NOTICE.txt','INTERLINKED-Desktop/DESKTOP-CHECKSUMS.json')
 $worker='INTERLINKED-Desktop/INTERLINKED.Master.Worker.exe';$sealKey='INTERLINKED-Desktop/DESKTOP-CHECKSUMS.json'
 function Fixture {
- param([ValidateSet('v5','v6','v7','v8','v9','v10','v11')][string]$Schema='v7')
+ param([ValidateSet('v5','v6','v7','v8','v9','v10','v11','v12')][string]$Schema='v7')
  $allowed=@($script:allowed)
  if($Schema-ceq 'v5'){$allowed=@($allowed|Where-Object {$_-cnotin @('INTERLINKED-App/interlinked_stats.py','INTERLINKED-App/interlinked_stats_process.py','INTERLINKED-App/interlinked_configuration.py')})}
  elseif($Schema-ceq 'v6'){$allowed=@($allowed|Where-Object {$_-cne 'INTERLINKED-App/interlinked_configuration.py'})}
- if($Schema-cin @('v8','v9','v10','v11')){$allowed+=@('INTERLINKED-App/interlinked_ai.py','INTERLINKED-App/interlinked_ai_node.py','INTERLINKED-App/interlinked_ai_workspaces.py')}
- if($Schema-cin @('v9','v10','v11')){$allowed+=@('INTERLINKED-App/interlinked_ai_bridge.py','INTERLINKED-App/interlinked_ai_ipc.py','INTERLINKED-App/ai_bridge.py')}
- if($Schema-cin @('v10','v11')){$allowed+=@('INTERLINKED-App/interlinked_history_import.py','INTERLINKED-App/interlinked_history_store.py','INTERLINKED-App/interlinked_history_service.py','INTERLINKED-App/interlinked_history_runtime.py','INTERLINKED-App/interlinked_history_gateway.py')}
- if($Schema-ceq 'v11'){$allowed+=@('INTERLINKED-App/interlinked_ai_context.py','INTERLINKED-App/web/ai_context.js')}
+ if($Schema-cin @('v8','v9','v10','v11','v12')){$allowed+=@('INTERLINKED-App/interlinked_ai.py','INTERLINKED-App/interlinked_ai_node.py','INTERLINKED-App/interlinked_ai_workspaces.py')}
+ if($Schema-cin @('v9','v10','v11','v12')){$allowed+=@('INTERLINKED-App/interlinked_ai_bridge.py','INTERLINKED-App/interlinked_ai_ipc.py','INTERLINKED-App/ai_bridge.py')}
+ if($Schema-cin @('v10','v11','v12')){$allowed+=@('INTERLINKED-App/interlinked_history_import.py','INTERLINKED-App/interlinked_history_store.py','INTERLINKED-App/interlinked_history_service.py','INTERLINKED-App/interlinked_history_runtime.py','INTERLINKED-App/interlinked_history_gateway.py')}
+ if($Schema-cin @('v11','v12')){$allowed+=@('INTERLINKED-App/interlinked_ai_context.py','INTERLINKED-App/web/ai_context.js')}
+ if($Schema-ceq 'v12'){$allowed+=@('INTERLINKED-App/interlinked_native_launcher.py','INTERLINKED-App/native_launcher_worker.py')}
  $workspace=Join-Path $output ([guid]::NewGuid().ToString('N'))
  $kit=Join-Path $workspace 'kit';$source=Join-Path $workspace 'source';$receipts=Join-Path $workspace 'receipts'
  foreach($dir in @($kit,$source,$receipts)){[void][IO.Directory]::CreateDirectory($dir)}
@@ -92,20 +93,22 @@ foreach($row in $receipt.files){Check ((Digest $row.backup)-ceq $row.beforeSha25
 Check ($receipt.approvedVioletUnchanged-and $receipt.guiAndLaunchersUnchanged-and -not $receipt.projectFilesWritten-and -not $receipt.workspaceStateWritten) 'Receipt records preserved artwork, GUI, launchers and workspaces'
 Check ([bool](& $guard {$script:GuardReadLocked})) 'Shared guard module is read-locked during transaction checks'
 
-foreach($schema in @('v5','v6','v7','v8','v9','v10','v11')){
+foreach($schema in @('v5','v6','v7','v8','v9','v10','v11','v12')){
  $f=Fixture -Schema $schema;$guiBefore=Digest (Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json');$result=Invoke $f -Apply
- $expected=@{v5=26;v6=28;v7=29;v8=32;v9=35;v10=40;v11=42}[$schema]
+ $expected=@{v5=26;v6=28;v7=29;v8=32;v9=35;v10=40;v11=42;v12=44}[$schema]
  Check ($result.status-ceq 'COOLER_PUBLISHED_HASH_VERIFIED'-and $result.files-eq 2-and $result.verifiedPlanFiles-eq $expected) ('Complete '+$schema+' baseline preserves its schema with exact plan coverage')
  Check ((Digest (Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json'))-ceq $guiBefore) ('Cooler publication preserves '+$schema+' GUI seal bytes')
 }
-foreach($schema in @('v8','v9','v10','v11')){
- $f=Fixture -Schema $schema;$result=Invoke $f;$expected=@{v8=32;v9=35;v10=40;v11=42}[$schema]
+foreach($schema in @('v8','v9','v10','v11','v12')){
+ $f=Fixture -Schema $schema;$result=Invoke $f;$expected=@{v8=32;v9=35;v10=40;v11=42;v12=44}[$schema]
  Check ($result.status-ceq 'PREFLIGHT_PASSED'-and$result.files-eq0-and$result.verifiedPlanFiles-eq$expected) ('Dry-run validates exact '+$schema+' plan without writes')
  $unchanged=$true;foreach($row in $f.Rows){if((Digest (Join-Path $f.Context.Kit $row.path))-cne$row.beforeSha256){$unchanged=$false}}
  Check $unchanged ('Dry-run preserves every '+$schema+' payload byte')
  $companions=@('interlinked_ai.py','interlinked_ai_node.py','interlinked_ai_workspaces.py')
- if($schema-cin@('v9','v10','v11')){$companions+=@('interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py')}
- if($schema-cin @('v10','v11')){$companions+=@('interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py')}
+ if($schema-cin@('v9','v10','v11','v12')){$companions+=@('interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py')}
+ if($schema-cin @('v10','v11','v12')){$companions+=@('interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py')}
+ if($schema-cin @('v11','v12')){$companions+=@('interlinked_ai_context.py','web/ai_context.js')}
+ if($schema-ceq 'v12'){$companions+=@('interlinked_native_launcher.py','native_launcher_worker.py')}
  foreach($companion in $companions){
   $f=Fixture -Schema $schema;$plan=Get-Content $f.Plan -Raw|ConvertFrom-Json;$plan.files=@($plan.files|Where-Object path -cne ('INTERLINKED-App/'+$companion));Json $f.Plan $plan
   Reject {Invoke $f -Apply} ($schema+' plan cannot omit AI companion: '+$companion)
@@ -201,6 +204,45 @@ foreach($companion in @('interlinked_ai_context.py','web/ai_context.js')){
  Reject {Invoke $f -Apply} ('Missing v11 sealed companion blocks worker update: '+$companion)
  $f=Fixture -Schema v11;Put (Join-Path $f.Source ('INTERLINKED-App/'+$companion)) 'attempted context update';Refresh-Plan $f
  Reject {Invoke $f -Apply} ('Cooler-only replacement cannot include context companion: '+$companion)
+}
+
+# Native session source remains untouched by a cooler-only update.
+foreach($companion in @('interlinked_native_launcher.py','native_launcher_worker.py')){
+ $f=Fixture -Schema v12;Put (Join-Path $f.Source ('INTERLINKED-App/'+$companion)) 'attempted native launcher update';Refresh-Plan $f
+ Reject {Invoke $f -Apply} ('Cooler-only replacement cannot include native helper: '+$companion)
+}
+$f=Fixture -Schema v11;$path=Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
+Put (Join-Path $f.Context.Kit 'INTERLINKED-App/interlinked_native_launcher.py') 'extra v11 file'
+$seal.files|Add-Member -NotePropertyName interlinked_native_launcher.py -NotePropertyValue (Digest (Join-Path $f.Context.Kit 'INTERLINKED-App/interlinked_native_launcher.py'))
+Json $path $seal;[IO.File]::Copy($path,(Join-Path $f.Source 'INTERLINKED-App/GUI-CHECKSUMS.json'),$true)
+($f.Rows|Where-Object path -ceq 'INTERLINKED-App/GUI-CHECKSUMS.json').beforeSha256=Digest $path;Refresh-Plan $f
+Reject {Invoke $f -Apply} 'Cooler publication rejects an expanded historical v11 seal'
+$f=Fixture -Schema v12;$path=Join-Path $f.Context.Kit 'INTERLINKED-App/GUI-CHECKSUMS.json';$seal=Get-Content $path -Raw|ConvertFrom-Json
+Put (Join-Path $f.Context.Kit 'INTERLINKED-App/unreviewed.py') 'unreviewed source'
+$seal.files|Add-Member -NotePropertyName unreviewed.py -NotePropertyValue (Digest (Join-Path $f.Context.Kit 'INTERLINKED-App/unreviewed.py'))
+Json $path $seal;[IO.File]::Copy($path,(Join-Path $f.Source 'INTERLINKED-App/GUI-CHECKSUMS.json'),$true)
+($f.Rows|Where-Object path -ceq 'INTERLINKED-App/GUI-CHECKSUMS.json').beforeSha256=Digest $path;Refresh-Plan $f
+Reject {Invoke $f -Apply} 'Cooler publication rejects an expanded v12 seal'
+
+# Native session cleanup stays authoritative even after the UI has exited.
+foreach($phase in @('VERIFYING','STARTING','WAITING_READY','PROTOCOL','MONITOR','CLIENT','RUNNING','STOPPING','RECOVERY_REQUIRED','UNKNOWN')){
+ $f=Fixture -Schema v12;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') @{format='interlinked-native-session-v1';phase=$phase;cleanupConfirmed=$true}
+ Reject {Invoke $f -Apply} ('Cooler publication refuses unfinished native session: '+$phase)
+}
+foreach($phase in @('COMPLETED','FAILED','BLOCKED','CANCELLED')){
+ $f=Fixture -Schema v12;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') @{format='interlinked-native-session-v1';phase=$phase;cleanupConfirmed=$false}
+ Reject {Invoke $f -Apply} ('Cooler publication refuses unconfirmed native cleanup: '+$phase)
+ $f=Fixture -Schema v12;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') @{format='interlinked-native-session-v1';phase=$phase;cleanupConfirmed=$true}
+ $result=Invoke $f
+ Check ($result.status -ceq 'PREFLIGHT_PASSED') ('Cooler publication accepts confirmed terminal native cleanup: '+$phase)
+}
+foreach($bad in @(
+ @{format='interlinked-native-session-v1';phase='COMPLETED';cleanupConfirmed='true'},
+ @{format='interlinked-native-session-v1';phase='COMPLETED'},
+ @{format='unknown';phase='COMPLETED';cleanupConfirmed=$true}
+)){
+ $f=Fixture -Schema v12;Json (Join-Path $f.Context.Kit 'INTERLINKED-GUI-State/native-launcher/session.json') $bad
+ Reject {Invoke $f -Apply} 'Cooler publication refuses malformed native cleanup evidence'
 }
 
 $report=[pscustomobject]@{ok=$true;checks=@($checks);count=$checks.Count;productionTouched=$false;usbRequested=$false}

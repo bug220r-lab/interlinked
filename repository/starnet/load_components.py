@@ -1,4 +1,4 @@
-"""Resolve development components or verify the complete installed GUI v11 seal."""
+"""Resolve development components or verify the complete installed GUI v11 or v12 seal."""
 import ctypes
 import hashlib
 import importlib.util
@@ -18,6 +18,10 @@ MEMBERS = {
     'interlinked_stats_process.py', 'master_bridge.py', 'master_hook.py',
     'web/ai_context.js', 'web/app.js', 'web/index.html', 'web/style.css',
 }
+# Historical v11 is a closed baseline; v12 adds exactly the native launcher pair.
+MEMBERS_V12 = MEMBERS | {'interlinked_native_launcher.py', 'native_launcher_worker.py'}
+GUI_MEMBERS = {'interlinked-gui-checksums-v11': MEMBERS,
+               'interlinked-gui-checksums-v12': MEMBERS_V12}
 CONNECTOR_MEMBERS = {'interlinked_starnet.py', 'catalog_packet.py', 'load_components.py',
                      'README.md', 'interlinked-catalog.recipe.json', 'validate_recipe.js'}
 
@@ -76,12 +80,14 @@ def verify_app(app):
     app = ordinary(Path(app))
     raw = read(app / 'GUI-CHECKSUMS.json', 65536)
     manifest = json.loads(raw, object_pairs_hook=object_pairs)
-    need(set(manifest) == {'format', 'files', 'auditSha256'} and manifest['format'] == 'interlinked-gui-checksums-v11',
-         'Installed GUI v11 seal required.')
+    need(set(manifest) == {'format', 'files', 'auditSha256'} and manifest['format'] in GUI_MEMBERS,
+         'Installed GUI v11 or v12 seal required.')
+    expected = GUI_MEMBERS[manifest['format']]
     need(isinstance(manifest['auditSha256'], str) and re.fullmatch('[a-f0-9]{64}', manifest['auditSha256']), 'Invalid audit pin.')
     need(hashlib.sha256(read(app.parent / 'MAGIX-Media-Audit.json', 128 * 1024 * 1024)).hexdigest() == manifest['auditSha256'],
          'Installed media audit differs from GUI seal.')
-    need(isinstance(manifest['files'], dict) and set(manifest['files']) == MEMBERS, 'GUI seal must contain all 28 exact members.')
+    need(isinstance(manifest['files'], dict) and set(manifest['files']) == expected,
+         f'GUI seal must contain all {len(expected)} exact members.')
     for name, digest in manifest['files'].items():
         rel = PurePosixPath(name)
         need(name == rel.as_posix() and not rel.is_absolute() and '\\' not in name and ':' not in name and

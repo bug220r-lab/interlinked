@@ -62,7 +62,7 @@
 <main id="ai-view" class="ai-view" hidden aria-labelledby="ai-title">
  <div class="ai-heading"><div><p class="master-kicker">LOCAL MODELS / SHARED CAPABILITY</p><h1 id="ai-title">AI workspace</h1><p>Ask across your projects. Assign work. Review the result.</p></div><div><span id="ai-connection" class="master-status">NOT CHECKED</span><button id="ai-refresh" type="button" class="quiet small">Refresh models</button></div></div>
  <p id="ai-error" class="master-error" role="alert" hidden></p><p id="ai-notice" class="master-help" role="status"></p>
- <nav class="ai-tabs" aria-label="AI workspace"><button id="ai-tab-assistant" type="button" aria-pressed="true" class="active">Assistant</button><button id="ai-tab-history" type="button" aria-pressed="false">History</button><button id="ai-tab-memories" type="button" aria-pressed="false">Memories</button><button id="ai-tab-sync" type="button" aria-pressed="false">Sync</button><button id="ai-tab-handoff" type="button" aria-pressed="false">Handoff</button><button id="ai-tab-workers" type="button" aria-pressed="false">Workers</button><button id="ai-tab-models" type="button" aria-pressed="false">Models</button></nav>
+ <nav class="ai-tabs" aria-label="AI workspace"><button id="ai-tab-assistant" type="button" aria-pressed="true" class="active">Assistant</button><button id="ai-tab-history" type="button" aria-pressed="false">History</button><button id="ai-tab-memories" type="button" aria-pressed="false">Memories</button><button id="ai-tab-sync" type="button" aria-pressed="false">Sync</button><button id="ai-tab-handoff" type="button" aria-pressed="false">Handoff</button><button id="ai-tab-workers" type="button" aria-pressed="false">Workers</button><button id="ai-tab-models" type="button" aria-pressed="false">Models</button><button id="ai-tab-launcher" type="button" aria-pressed="false">Native sessions</button></nav>
  <div id="ai-history-banner" class="ai-history-banner" role="status">History has not been imported.</div>
  <section id="ai-panel-assistant" class="ai-assistant-grid">
   <aside class="ai-card"><div class="ai-card-title"><h2>Conversations</h2><button id="ai-new-chat" type="button" class="quiet small">New</button></div><div id="ai-conversations" class="ai-list"></div><details><summary>Project context</summary><p class="master-help">Choose which registered projects may supply text. Private and generated files are excluded.</p><div id="ai-context-projects"></div><form id="ai-search-form"><label>Search approved projects<input id="ai-search-query" type="search" maxlength="500" required></label><button class="quiet small" type="submit">Search</button></form><div id="ai-search-results" class="ai-search-results"></div></details></aside>
@@ -91,6 +91,43 @@
   <div class="ai-card"><h2>Assigned work</h2><div id="ai-task-list" class="ai-list"></div><div class="ai-compose-actions"><span id="ai-tasks-count" class="master-help" role="status"></span><button id="ai-tasks-first" type="button" class="quiet" disabled>Latest tasks</button><button id="ai-tasks-next" type="button" class="quiet" disabled>Older tasks</button></div><section id="ai-task-detail" hidden><div class="ai-card-title"><h3 id="ai-task-title"></h3><span id="ai-task-status" class="master-status"></span></div><p id="ai-task-summary"></p><p id="ai-task-review" class="ai-review"></p><pre id="ai-task-result" class="ai-result" tabindex="0"></pre><div class="ai-compose-actions"><button id="ai-task-reconcile" type="button" class="quiet" hidden>Reconcile remote status</button><button id="ai-task-cancel" type="button" class="quiet">Cancel task</button><button id="ai-task-apply" type="button" disabled>Apply reviewed result</button></div></section></div>
  </section>
  <section id="ai-panel-models" hidden><section id="ai-bridge-requests" class="ai-card" aria-live="polite"></section><div id="ai-hosts" class="ai-hosts"></div><div id="ai-models" class="ai-models"></div><section id="ai-context-profiles" class="ai-card ai-context-profiles" aria-label="Model context profiles"></section><div class="ai-model-settings"><form id="ai-pair-form" class="ai-card"><h2>Pair MSI</h2><p class="master-help">Use the endpoint, certificate fingerprint, and temporary code shown by the MSI companion.</p><label>Node endpoint<input id="ai-pair-endpoint" type="url" placeholder="https://MSI:port" required></label><label>Certificate SHA-256<input id="ai-pair-fingerprint" autocomplete="off" required></label><label>Temporary pairing code<input id="ai-pair-code" autocomplete="off" required></label><label>Expected computer<input id="ai-pair-computer" value="MSI" required></label><label>Expected account SID<input id="ai-pair-sid" autocomplete="off" required></label><button type="submit">Pair node</button></form><form id="ai-calibrate-form" class="ai-card"><h2>Verify a capability</h2><label>Model<select id="ai-calibrate-model" required></select></label><label>Capability<select id="ai-capability"><option value="text">Grounded text</option><option value="coding">Coding</option><option value="tools">Tool use</option><option value="vision">Image understanding</option><option value="audio_speech">Speech understanding</option><option value="audio_general">General audio understanding</option></select></label><label>Image or audio fixture<input id="ai-calibrate-file" type="file" accept="image/png,image/jpeg,audio/wav,audio/x-wav"></label><label>Expected answer<input id="ai-calibrate-expected" maxlength="200" placeholder="Required for image and audio checks"></label><label><input id="ai-register-fixture" type="checkbox">Allow Violet to reuse this image/audio fixture and expected answer</label><button id="ai-calibrate-run" type="submit">Run explicit check</button><p class="master-help">Capability labels from the runtime are not verification. Tests use the selected installed model and may take time.</p><pre id="ai-calibration-result" class="ai-result"></pre></form></div></section>
+ <section id="ai-panel-launcher" hidden aria-labelledby="native-launcher-title">
+  <div class="native-launcher-heading"><div><p class="master-kicker">YOUR LOCAL DEVELOPMENT SESSION</p><h2 id="native-launcher-title">Choose a model. Open your workspace.</h2><p class="master-help">The registered launcher checks the candidate, starts the server, verifies its protocol, and opens the client.</p></div><button id="native-launcher-refresh" class="quiet small" type="button">Refresh status</button></div>
+  <p id="native-launcher-demo" class="notice" hidden>Preview only. This view does not start a model or access a credential.</p>
+  <p id="native-launcher-error" class="master-error" role="alert" hidden></p>
+  <p id="native-launcher-notice" class="native-launcher-notice" role="status">Checking registered launch profiles…</p>
+  <div class="native-launcher-grid">
+   <section class="ai-card native-launcher-selection" aria-labelledby="native-launcher-choose-title">
+    <div class="ai-card-title"><h3 id="native-launcher-choose-title">Session setup</h3><span id="native-launcher-kind" class="native-launcher-badge">LOCAL</span></div>
+    <label for="native-launcher-profile">Model profile<select id="native-launcher-profile" aria-describedby="native-launcher-description native-launcher-qualification"></select></label>
+    <p id="native-launcher-description" class="master-help"></p>
+    <p id="native-launcher-qualification" class="native-launcher-qualification"></p>
+    <label for="native-launcher-workspace">Project and MCP workspace<select id="native-launcher-workspace"></select></label>
+    <label class="native-launcher-check"><input id="native-launcher-monitor" type="checkbox">Open the live monitor</label>
+    <p id="native-launcher-monitor-note" class="master-help"></p>
+    <div class="native-launcher-credential-state"><span>GitHub credential</span><strong id="native-launcher-credential-status">Not checked</strong></div>
+    <div class="ai-compose-actions"><button id="native-launcher-start" type="button" disabled>Launch session</button><button id="native-launcher-save" class="quiet" type="button" disabled>Save selection</button></div>
+    <p id="native-launcher-selection-note" class="master-help">Select a registered profile and workspace.</p>
+    <form id="native-launcher-credential-form" class="native-launcher-credential-form" hidden autocomplete="off">
+     <h4>Load your existing GitHub credential</h4>
+     <p class="master-help">This workspace requires a GitHub token. Enter it here to pass it to the local client.</p>
+     <label for="native-launcher-token">Existing token<input id="native-launcher-token" type="password" autocomplete="off" spellcheck="false" maxlength="4096" required></label>
+     <label class="native-launcher-check"><input id="native-launcher-remember" type="checkbox">Remember with Windows protection</label>
+     <p class="master-help">Unchecked: keep it only for this INTERLINKED session. The token is never shown in session status.</p>
+     <button id="native-launcher-credential-save" class="secondary" type="submit">Load credential</button>
+    </form>
+   </section>
+   <section class="ai-card native-launcher-progress" aria-labelledby="native-launcher-session-title" aria-live="polite">
+    <div class="ai-card-title"><h3 id="native-launcher-session-title">No session launched</h3><span id="native-launcher-phase" class="native-launcher-badge">IDLE</span></div>
+    <p id="native-launcher-message" class="native-launcher-message">Launch a registered profile when the local inference window is available.</p>
+    <p id="native-launcher-session-meta" class="master-help"></p>
+    <ol id="native-launcher-steps" class="native-launcher-steps" aria-label="Startup progress"></ol>
+    <div class="ai-compose-actions"><button id="native-launcher-stop" class="secondary" type="button" hidden disabled>Stop this session</button><button id="native-launcher-dismiss" class="quiet" type="button" hidden disabled>Dismiss result</button></div>
+    <p class="master-help">Stop requests a normal shutdown of this launcher's session. Other running models remain under their existing owner.</p>
+    <details id="native-launcher-events-panel" hidden><summary>Session events</summary><ol id="native-launcher-events" class="native-launcher-events"></ol></details>
+   </section>
+  </div>
+ </section>
 </main>
 <noscript><p class="error">This local interface requires JavaScript. The existing MAGIX console launcher remains available.</p></noscript>
 </body></html>

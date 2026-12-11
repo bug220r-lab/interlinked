@@ -394,6 +394,8 @@ def controller_class(g):
 
         def request_quit(self):
             with self.lock:
+                native=getattr(self,'native_launcher',None)
+                g.need(native is None or not native.blocks_quit(),'Finish the native client and confirmed server cleanup before exiting.')
                 g.need(not self.stats.blocks_quit(),'Stop Stats or reconcile its interrupted session before exiting.')
                 g.need(not self.busy(),'A managed operation or editor session is active. Finish it before exiting.')
                 self.closing=True

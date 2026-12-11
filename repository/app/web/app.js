@@ -535,9 +535,9 @@ let aiContextController=null;
 function aiElement(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=String(text);return el;}
 function aiError(error){$('ai-error').textContent=String(error?.message||error);$('ai-error').hidden=false;}
 function aiAction(fn){return async(...args)=>{try{$('ai-error').hidden=true;await fn(...args);}catch(error){aiError(error);}};}
-function aiHide(){aiVisible=false;if($('ai-view'))$('ai-view').hidden=true;if($('ai-view-tab')){$('ai-view-tab').classList.toggle('active',false);$('ai-view-tab').setAttribute('aria-pressed','false');}aiStopRecording(false).catch(aiError);aiStopSpeech();}
+function aiHide(){if(typeof nativeLauncherClearCredential==='function')nativeLauncherClearCredential();aiVisible=false;if($('ai-view'))$('ai-view').hidden=true;if($('ai-view-tab')){$('ai-view-tab').classList.toggle('active',false);$('ai-view-tab').setAttribute('aria-pressed','false');}aiStopRecording(false).catch(aiError);aiStopSpeech();}
 function aiSetView(){masterSetView(false);jobsHide();aiVisible=true;$('ai-view').hidden=false;$('library-shell').hidden=true;$('library-hub-bar').hidden=true;$('master-view').hidden=true;for(const id of ['library-view-tab','master-view-tab','jobs-view-tab','ai-view-tab']){$(id).classList.toggle('active',id==='ai-view-tab');$(id).setAttribute('aria-pressed',String(id==='ai-view-tab'));}aiPoll().catch(aiError);aiLoadVoices();}
-function aiTab(name){aiView=name;for(const value of ['assistant','history','memories','sync','handoff','workers','models']){$('ai-panel-'+value).hidden=value!==name;$('ai-tab-'+value).classList.toggle('active',value===name);$('ai-tab-'+value).setAttribute('aria-pressed',String(value===name));}if(name!=='assistant'){aiStopRecording(false).catch(aiError);aiStopSpeech();}if(name==='memories')aiHistoryPoll().catch(aiError);}
+function aiTab(name){if(name!=='launcher'&&typeof nativeLauncherClearCredential==='function')nativeLauncherClearCredential();aiView=name;for(const value of ['assistant','history','memories','sync','handoff','workers','models','launcher']){$('ai-panel-'+value).hidden=value!==name;$('ai-tab-'+value).classList.toggle('active',value===name);$('ai-tab-'+value).setAttribute('aria-pressed',String(value===name));}if(name!=='assistant'){aiStopRecording(false).catch(aiError);aiStopSpeech();}if(name==='memories')aiHistoryPoll().catch(aiError);if(name==='launcher'&&typeof nativeLauncherPoll==='function')nativeLauncherPoll().catch(nativeLauncherError);}
 function aiSelectOptions(id,rows,automatic){const select=$(id),old=select.value;select.replaceChildren();if(automatic){const first=aiElement('option','',automatic);first.value='';select.append(first);}for(const row of rows){const option=aiElement('option','',row.label);option.value=row.value;select.append(option);}if(old&&id.endsWith('model-override')&&!rows.some(row=>row.value===old)){const unavailable=aiElement('option','','Selected model unavailable');unavailable.value=old;select.append(unavailable);}if(rows.some(row=>row.value===old)||automatic&&old===''||old&&id.endsWith('model-override'))select.value=old;}
 function aiRender(){
  const s=aiSnapshot||{},models=s.models||[],hosts=s.hosts||[];$('ai-connection').textContent=s.available===false?'UNAVAILABLE':hosts.length?hosts.filter(h=>h.available).length+' HOSTS AVAILABLE':'NO HOST OBSERVATION';$('ai-notice').textContent=s.error||s.notice||(s.demo?'SYNTHETIC DEMO · No model inference or personal project access.':'Model capability checks are explicit. Your installed models stay on their hosts.');
@@ -578,7 +578,7 @@ async function aiLoadTaskPage(){
 function aiLatestTasks(){aiTaskPageSequence++;aiTaskPageBusy=false;aiTaskPage=null;aiRenderTasks();}
 function aiTaskRevision(){const summary=(aiSnapshot?.tasks||[]).find(task=>task.id===aiTask);return summary?summary.revision??summary.updatedAt:null;}
 function aiTaskNeedsRead(){const revision=aiTaskRevision();return !aiTaskValue||aiTaskValue.id!==aiTask||revision==null||revision!==aiTaskDetailRevision;}
-async function aiPoll(){if(aiPollBusy||stopped)return;aiPollBusy=true;try{aiSnapshot=await api('/api/ai/state');aiRender();await aiBridgePoll();await aiHistoryPoll({background:true});if(aiConversation)await aiReadConversation();if(aiTask&&aiTaskNeedsRead())await aiReadTask();}catch(error){$('ai-connection').textContent='CONNECTION LOST';throw error;}finally{aiPollBusy=false;}}
+async function aiPoll(){if(aiView==='launcher'&&typeof nativeLauncherPoll==='function'){await nativeLauncherPoll();return;}if(aiPollBusy||stopped)return;aiPollBusy=true;try{aiSnapshot=await api('/api/ai/state');aiRender();await aiBridgePoll();await aiHistoryPoll({background:true});if(aiConversation)await aiReadConversation();if(aiTask&&aiTaskNeedsRead())await aiReadTask();}catch(error){$('ai-connection').textContent='CONNECTION LOST';throw error;}finally{aiPollBusy=false;}}
 async function aiReadConversation(){const id=aiConversation,sequence=++aiChatSequence;if(!id)return;const value=await api('/api/ai/conversation?id='+encodeURIComponent(id));if(id!==aiConversation||sequence!==aiChatSequence)return;if(!aiConversationValue||aiConversationValue.id!==id){aiRestoreChatSelection(value);}aiConversationValue=value;aiRenderConversation(value);}
 function aiRenderConversation(value){$('ai-chat-title').textContent=value.title||'Conversation';$('ai-chat-status').textContent=aiWords(value.status);$('ai-chat-cancel').disabled=!aiRunning(value.status);$('ai-send').disabled=aiPending||aiRunning(value.status);$('ai-route').textContent=aiRouteText(value);$('ai-messages').replaceChildren();for(const message of value.messages||[]){if(message.role==='system'||message.role==='tool')continue;const article=aiElement('article','ai-message '+(message.role==='user'?'from-user':'from-assistant'));article.append(aiElement('strong','',message.role==='user'?'You':'Assistant'),aiElement('p','',message.content||message.text||''));if(message.routing||message.routingDecision)article.append(aiElement('small','ai-citation',aiRouteText(message)));for(const citation of message.citations||message.sources||[]){if(citation.kind&&aiHistorySourceId(citation)){const button=aiElement('button','quiet small ai-citation',aiHistorySourceLabel(citation));button.type='button';button.addEventListener('click',aiAction(async()=>{aiTab('history');await aiHistoryOpenActiveSource(citation);}));article.append(button);}else article.append(aiElement('small','ai-citation',[citation.projectId,citation.path,citation.line?'line '+citation.line:'',citation.available===false?'Source unavailable':citation.stale?'Stale snapshot':''].filter(Boolean).join(' · ')));}$('ai-messages').append(article);}if(value.error)$('ai-messages').append(aiElement('p','master-error',value.error));const last=(value.messages||[]).at(-1),key=value.id+':'+(value.messages||[]).length;if(last?.role==='assistant'&&!aiRunning(value.status)&&key!==aiLastSpoken){aiLastSpoken=key;if($('ai-speak').checked)aiSpeak(last.content||last.text||'');}}
 function aiRenderAttachments(){$('ai-attachments').replaceChildren();for(const item of aiAttachments){const row=aiElement('span','ai-attachment',item.name||item.id),button=aiElement('button','quiet small','Remove');button.type='button';button.addEventListener('click',()=>{aiAttachments=aiAttachments.filter(x=>x.id!==item.id);aiRenderAttachments();});row.append(button);$('ai-attachments').append(row);}}
@@ -770,9 +770,129 @@ async function aiHistoryRetryMemory(id){
 // END AI HISTORY
 // END AI INTERFACE
 
+// BEGIN NATIVE LAUNCHER INTERFACE
+let nativeLauncherSnapshot=null,nativeLauncherDraft=null,nativeLauncherDirty=false,nativeLauncherPending=false;
+let nativeLauncherPollBusy=false,nativeLauncherSequence=0,nativeLauncherUnavailable=false;
+function nativeLauncherElement(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=String(text);return el;}
+function nativeLauncherText(value,fallback=''){return typeof value==='string'?value.slice(0,1500):fallback;}
+function nativeLauncherWords(value){return nativeLauncherText(value,'Unknown').replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());}
+function nativeLauncherError(error){$('native-launcher-error').textContent=String(error?.message||error);$('native-launcher-error').hidden=false;}
+function nativeLauncherClearCredential(){if($('native-launcher-token'))$('native-launcher-token').value='';if($('native-launcher-remember'))$('native-launcher-remember').checked=false;}
+function nativeLauncherSelection(){return nativeLauncherDraft||{profileId:'',workspaceId:'',monitor:false};}
+function nativeLauncherProfile(){const id=nativeLauncherSelection().profileId;return (nativeLauncherSnapshot?.profiles||[]).find(row=>row.id===id);}
+function nativeLauncherWorkspace(){const id=nativeLauncherSelection().workspaceId;return (nativeLauncherProfile()?.workspaces||[]).find(row=>row.id===id);}
+function nativeLauncherOptions(id,rows,value,placeholder){
+ const select=$(id);select.replaceChildren();const empty=nativeLauncherElement('option','',placeholder);empty.value='';select.append(empty);
+ for(const row of rows){const option=nativeLauncherElement('option','',nativeLauncherText(row.label,row.id));option.value=row.id;select.append(option);}
+ if(value&&!rows.some(row=>row.id===value)){const missing=nativeLauncherElement('option','','Previous selection unavailable');missing.value=value;missing.disabled=true;select.append(missing);}
+ select.value=value||'';
+}
+function nativeLauncherAdopt(snapshot,keepDraft=false){
+ nativeLauncherSnapshot=snapshot;nativeLauncherUnavailable=false;
+ if(!nativeLauncherDraft||!keepDraft&&!nativeLauncherDirty){const choice=snapshot.selection||{};nativeLauncherDraft={profileId:choice.profileId||'',workspaceId:choice.workspaceId||'',monitor:choice.monitor===true};}
+ nativeLauncherRender();
+}
+function nativeLauncherRender(){
+ const s=nativeLauncherSnapshot||{},selection=nativeLauncherSelection(),profile=nativeLauncherProfile(),workspace=nativeLauncherWorkspace(),session=s.session;
+ const usable=s.available===true&&!nativeLauncherUnavailable,changing=nativeLauncherPending||s.busy===true;
+ const valid=!!profile&&!!workspace,needsCredential=workspace?.requiresGithub===true,hasCredential=s.credential?.available===true;
+ const controls=usable&&!changing&&!session;
+ nativeLauncherOptions('native-launcher-profile',s.profiles||[],selection.profileId,'Choose a registered profile');
+ nativeLauncherOptions('native-launcher-workspace',profile?.workspaces||[],selection.workspaceId,'Choose a workspace');
+ $('native-launcher-profile').disabled=!controls;$('native-launcher-workspace').disabled=!controls||!profile;
+ $('native-launcher-monitor').checked=selection.monitor===true;$('native-launcher-monitor').disabled=!controls||profile?.monitorAvailable!==true;
+ $('native-launcher-monitor-note').textContent=profile?.monitorAvailable===true?'The registered live monitor opens after the server checks pass.':'A live monitor has not been registered for this profile.';
+ $('native-launcher-kind').textContent=profile?.kind==='violet'?'VIOLET':profile?.kind==='v5'?'QWEN V5':'LOCAL';
+ $('native-launcher-description').textContent=nativeLauncherText(profile?.description,'Registered profiles keep the model candidate and project together.');
+ const qualification=typeof profile?.qualification==='object'?profile.qualification?.status:profile?.qualification;
+ $('native-launcher-qualification').textContent=profile?'Candidate qualification: '+nativeLauncherText(qualification,'Not recorded')+'. Session readiness is checked separately.':'';
+ $('native-launcher-demo').hidden=s.demo!==true;
+ $('native-launcher-notice').textContent=nativeLauncherUnavailable?'Local status unavailable. Previous observations are retained; refresh before launching.':s.error?nativeLauncherText(s.error):!usable?'The native launcher is unavailable.':!(s.profiles||[]).length?'No native launch profiles are registered. Add a reviewed local profile before launching.':s.demo?'Synthetic session preview. No model or credential will be used.':s.busy?'A native session is active. Finish it before launching another model.':'One model session at a time. Existing servers stay with their current owner.';
+ const sources={'process':'Available in this process','windows-user':'Available from Windows user settings','protected-store':'Available from Windows protected storage'};
+ $('native-launcher-credential-status').textContent=hasCredential?(sources[s.credential.source]||'Available'):needsCredential?'Required for this workspace':'Not required for this workspace';
+ $('native-launcher-credential-status').className=needsCredential&&!hasCredential?'native-launcher-attention':'';
+ $('native-launcher-credential-form').hidden=hasCredential||!needsCredential||s.demo===true;if(hasCredential||!needsCredential||s.demo===true)nativeLauncherClearCredential();
+ $('native-launcher-token').disabled=!usable||changing||!!session;$('native-launcher-remember').disabled=!usable||changing||!!session;
+ $('native-launcher-credential-save').disabled=!usable||changing||!!session||s.demo===true;
+ $('native-launcher-start').disabled=!controls||!valid||(needsCredential&&!hasCredential);
+ $('native-launcher-save').disabled=!controls||!valid||!nativeLauncherDirty;
+ $('native-launcher-refresh').disabled=nativeLauncherPending||nativeLauncherPollBusy;
+ $('native-launcher-selection-note').textContent=nativeLauncherPending?'Request in progress…':session?'Finish or dismiss the current session result before changing setup.':nativeLauncherDirty?'Selection changed. Launch with it now, or save it for your next session.':valid?'Selection saved locally. Launch starts only when you click Launch session.':'Select a registered profile and workspace.';
+ $('native-launcher-session-title').textContent=session?nativeLauncherText(session.label,'Native session'):'No session launched';
+ $('native-launcher-phase').textContent=session?nativeLauncherWords(session.phase):'IDLE';
+ $('native-launcher-message').textContent=session?nativeLauncherText(session.message,'Waiting for a session update.'):'Launch a registered profile when the local inference window is available.';
+ $('native-launcher-session-meta').textContent=session?[session.startedUtc?'Started '+nativeLauncherText(session.startedUtc):'',session.clientRunning?'Client process running':''].filter(Boolean).join(' · '):'';
+ $('native-launcher-stop').hidden=!session||session.canStop!==true;$('native-launcher-stop').disabled=!usable||nativeLauncherPending||session?.canStop!==true;
+ $('native-launcher-dismiss').hidden=!session||session.canDismiss!==true;$('native-launcher-dismiss').textContent=session?.phase==='RECOVERY_REQUIRED'?'Recheck recovery':'Dismiss result';$('native-launcher-dismiss').disabled=!usable||nativeLauncherPending||(s.busy===true&&session?.phase!=='RECOVERY_REQUIRED')||session?.canDismiss!==true;
+ $('native-launcher-steps').replaceChildren();
+ for(const step of (Array.isArray(session?.steps)?session.steps:[]).slice(0,16)){
+  const known=String(step.state||'').toLowerCase(),tone=['passed','pass','done','running','pending','failed','fail','blocked','skipped'].includes(known)?known:'pending';
+  const row=nativeLauncherElement('li','native-launcher-step '+tone),mark=nativeLauncherElement('span','native-launcher-step-mark',['passed','pass','done'].includes(tone)?'✓':['failed','fail','blocked'].includes(tone)?'!':'·');
+  mark.setAttribute('aria-hidden','true');row.append(mark,nativeLauncherElement('strong','',nativeLauncherText(step.label,'Startup check')),nativeLauncherElement('small','',nativeLauncherWords(step.state)));$('native-launcher-steps').append(row);
+ }
+ const events=Array.isArray(session?.events)?session.events.slice(-30):[];$('native-launcher-events-panel').hidden=events.length===0;$('native-launcher-events').replaceChildren();
+ for(const event of events){const row=nativeLauncherElement('li','');row.append(nativeLauncherElement('small','',nativeLauncherText(event.at)),nativeLauncherElement('span','',nativeLauncherText(event.message)));$('native-launcher-events').append(row);}
+}
+function nativeLauncherChanged(profileChanged=false){
+ if(nativeLauncherPending||nativeLauncherSnapshot?.busy||nativeLauncherSnapshot?.session)return;
+ const profileId=$('native-launcher-profile').value,profile=(nativeLauncherSnapshot?.profiles||[]).find(row=>row.id===profileId);
+ let workspaceId=profileChanged?'':$('native-launcher-workspace').value;
+ if(profileChanged){const old=nativeLauncherSelection().workspaceId;if(profile?.workspaces?.some(row=>row.id===old))workspaceId=old;}
+ nativeLauncherDraft={profileId,workspaceId,monitor:profile?.monitorAvailable===true&&$('native-launcher-monitor').checked};nativeLauncherDirty=true;
+ nativeLauncherClearCredential();nativeLauncherRender();
+}
+async function nativeLauncherPoll(){
+ if(nativeLauncherPollBusy||nativeLauncherPending||stopped)return;
+ nativeLauncherPollBusy=true;const sequence=++nativeLauncherSequence;nativeLauncherRender();
+ try{const snapshot=await api('/api/launcher/state');if(sequence===nativeLauncherSequence)nativeLauncherAdopt(snapshot,true);}
+ catch(error){if(sequence===nativeLauncherSequence){nativeLauncherUnavailable=true;nativeLauncherRender();}throw error;}
+ finally{nativeLauncherPollBusy=false;nativeLauncherRender();}
+}
+async function nativeLauncherRequest(route,body){
+ if(nativeLauncherPending)throw new Error('Wait for the current launcher request.');
+ nativeLauncherPending=true;++nativeLauncherSequence;$('native-launcher-error').hidden=true;nativeLauncherRender();
+ try{const snapshot=await api('/api/launcher/'+route,body);if(route==='credential'){nativeLauncherAdopt(snapshot,true);}else{nativeLauncherDirty=false;nativeLauncherDraft=null;nativeLauncherAdopt(snapshot);}return snapshot;}
+ catch(error){nativeLauncherUnavailable=true;throw error;}
+ finally{nativeLauncherPending=false;nativeLauncherRender();}
+}
+async function nativeLauncherSave(){if($('native-launcher-save').disabled)return;await nativeLauncherRequest('select',{...nativeLauncherSelection()});}
+async function nativeLauncherStart(){
+ if($('native-launcher-start').disabled)return;
+ await nativeLauncherRequest('start',{...nativeLauncherSelection(),requestId:crypto.randomUUID().replaceAll('-','')});
+}
+async function nativeLauncherSessionAction(action){
+ const session=nativeLauncherSnapshot?.session;if(!session||$('native-launcher-'+action).disabled)return;
+ const sessionId=session.id;await nativeLauncherRequest(action,{sessionId});
+}
+async function nativeLauncherCredential(event){
+ event.preventDefault();if($('native-launcher-credential-save').disabled){nativeLauncherClearCredential();return;}
+ let value=$('native-launcher-token').value;const remember=$('native-launcher-remember').checked;nativeLauncherClearCredential();
+ if(!value){nativeLauncherError(new Error('Enter your existing GitHub token.'));return;}
+ try{await nativeLauncherRequest('credential',{value,remember});}
+ catch(_){nativeLauncherError(new Error('The credential could not be loaded. It was cleared from the form; check local credential availability and try again.'));}
+ finally{value='';nativeLauncherClearCredential();}
+}
+function nativeLauncherAction(fn){return async(...args)=>{try{await fn(...args);}catch(error){nativeLauncherError(error);}};}
+// END NATIVE LAUNCHER INTERFACE
+
+// BEGIN NATIVE LAUNCHER BINDINGS
+if($('ai-panel-launcher')){
+ $('native-launcher-profile').addEventListener('change',()=>nativeLauncherChanged(true));
+ $('native-launcher-workspace').addEventListener('change',()=>nativeLauncherChanged());
+ $('native-launcher-monitor').addEventListener('change',()=>nativeLauncherChanged());
+ $('native-launcher-refresh').addEventListener('click',nativeLauncherAction(nativeLauncherPoll));
+ $('native-launcher-save').addEventListener('click',nativeLauncherAction(nativeLauncherSave));
+ $('native-launcher-start').addEventListener('click',nativeLauncherAction(nativeLauncherStart));
+ $('native-launcher-stop').addEventListener('click',nativeLauncherAction(()=>nativeLauncherSessionAction('stop')));
+ $('native-launcher-dismiss').addEventListener('click',nativeLauncherAction(()=>nativeLauncherSessionAction('dismiss')));
+ $('native-launcher-credential-form').addEventListener('submit',nativeLauncherCredential);
+ globalThis.addEventListener('pagehide',nativeLauncherClearCredential);
+}
+// END NATIVE LAUNCHER BINDINGS
+
 // BEGIN AI BINDINGS
 if($('ai-view-tab')){
- $('ai-view-tab').addEventListener('click',aiSetView);for(const name of ['assistant','history','memories','sync','handoff','workers','models'])$('ai-tab-'+name).addEventListener('click',()=>aiTab(name));
+ $('ai-view-tab').addEventListener('click',aiSetView);for(const name of ['assistant','history','memories','sync','handoff','workers','models','launcher'])$('ai-tab-'+name).addEventListener('click',()=>aiTab(name));
  $('ai-refresh').addEventListener('click',aiAction(async()=>{await api('/api/ai/refresh',{});await aiPoll();}));
  $('ai-history-enabled').addEventListener('change',aiHistoryScopeChanged);$('ai-history-project').addEventListener('change',aiHistoryScopeChanged);
  $('ai-history-import-form').addEventListener('submit',aiAction(async event=>{event.preventDefault();await aiHistoryImport();}));$('ai-history-search-form').addEventListener('submit',aiAction(async event=>{event.preventDefault();await aiHistorySearch();}));

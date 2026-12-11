@@ -6,7 +6,7 @@ The concrete **INTERLINKED — Read library catalog** recipe is included. INTERL
 
 ## Install and boundaries
 
-Development entrypoint is `repository/starnet/interlinked_starnet.py`. The optional installed location is `<kit>/INTERLINKED-StarNet/`, beside `INTERLINKED-App/`. The shared loader validates all six connector members against `STARNET-CHECKSUMS.json`, then all 28 peer app GUI v11 members and its `auditSha256` against the kit's media audit before importing existing Workspaces/configuration helpers. Source-layout use is development evidence; package publication and live acceptance are separate checks. Entry points support the sealed embedded Python with `-I -B`, without adding directories to `sys.path`.
+Development entrypoint is `repository/starnet/interlinked_starnet.py`. The optional installed location is `<kit>/INTERLINKED-StarNet/`, beside `INTERLINKED-App/`. The shared loader validates all six connector members against `STARNET-CHECKSUMS.json`, then the exact 28-member GUI v11 or 30-member GUI v12 peer app seal and its `auditSha256` against the kit's media audit before importing existing Workspaces/configuration helpers. Source-layout use is development evidence; package publication and live acceptance are separate checks. Entry points support the sealed embedded Python with `-I -B`, without adding directories to `sys.path`.
 
 Use an ordinary owned packet store outside source/live state and outside any Git checkout, for example `%LOCALAPPDATA%/STARNET-INTERLINKED/TaskPackets`. The connector creates a store owner marker and refuses a nonempty unowned store. Each operation uses a fresh random 32-character lowercase hexadecimal ID. An existing ID is never overwritten or redispatched, even if its last state is incomplete.
 

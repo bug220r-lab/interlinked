@@ -1,8 +1,8 @@
 {
   "format": "interlinked-distribution-manifest-v1",
-  "createdUtc": "2026-12-03T06:14:58.518841+00:00",
-  "scope": "Reviewed project hub, MW5, read-only MSI Jobs, MASTER observatory and restricted local Violet bridge, Windows rendering/capture/sensor worker, desktop host and guarded publication; private telemetry, payloads, credentials and binaries excluded. Additive Buddy companion, lock-owner media ingestion and authenticated project work report. Independent Stats workspace, contained native process lifecycle and guarded v6 application publication. Revision-checked settings, separate local recovery histories, MASTER review inbox and lifecycle validity guards. Reviewed cooler rendering and scheduling, observed subagent summaries, exact cooler-only publication and optional fixed-function startup setup. Media inbox project reports distinguish stored, searchable and delivered outcomes; current launcher publication dependency pins advance together while installed startup and sensor pins remain separate. AI workspace v8: local-model calibration/routing, scoped project context, isolated reviewed workers, paired TLS nodes and desktop image/audio/voice controls; private state and runtime payloads excluded. Violet AI v9: durable scoped operations, user-only local IPC and separate stdio plugin; exact model unload ownership and UI confirmation. Buddy AI native read-only facade, captured settings and byte-budget metadata; exact guarded launcher pin migration with retained startup dependencies. Selectable Command Deck and Violet Web cooler layouts, bounded content-free AI observations, confirmed lifecycle graph, fenced USB recovery and explicit delivery evidence. Violet Web polish: active-only stable density layouts, private exact-ID visible-chat metadata, bounded state animations, independent cached per-field hardware telemetry and separately pinned MSI CPU sensor delivery. Remote telemetry projects authenticated server-clock ages conservatively onto the GUI clock without relaxing five-second freshness or changing host clocks. Approved Violet Web visual fidelity: centered sparse composition, visual project association spokes, denser faster web particles and larger resource cards with VRAM padding. Installed visual candidate is frozen separately and excludes retained unfinished USB cleanup work in the checkout. Reviewed owned-helper graceful shutdown, retained cleanup ownership, serialized startup/recovery and numerical subagent count presentation; synthetic checks remain separate from physical acceptance. Approved visible card/hub ports and badge-aware exterior routing preserve native appearance and confirmed traffic semantics. Approved borderless card-to-Violet routes converge beneath opaque artwork, retain badge-aware exterior gutters, and preserve the concurrent installed AI bridge update. MSI CPU-only package-DTS publisher uses a pinned signed IntelMSR module and separately installed signed PawnIO driver; protected exact-hash migration preserves app/node/USB boundaries and the vendor rollback bytes. Prompt-aware Auto picker candidate: shared Balanced/Fast/Best quality routing, exact manual override, fixed classifier profile, durable selections and Buddy compatibility. Project evaluation evidence stays private; source/package checks do not establish installed model-quality acceptance. Reviewed embedded Violet 30 FPS coherent-pose artwork, bounded source-key resources, truthful animation selection and isolated physical acceptance; original atlas and transport retained. History v10: verified folder/ZIP intake, passive adapters, reviewed memories, immutable hybrid indexes, paired MSI replication, local-only client gateway, exact citations and explicit copy handoff. Private archive/dependency payloads stay outside Git; synthetic checks do not imply installed or human retrieval acceptance. November 2 audit repairs: transactional ordered exclusions, durable remote-worker recovery, exact model qualification, display request fencing, owned replica staging and eligibility-safe memory checkpoints. Coordinated UI, log, task, capability, vector, Git, sensor and matte optimizations; matched v10 package dependency validation. Source publication only. Includes the reviewed Fetch, History and desktop startup fixes and their regression coverage. Includes exact-model context profiles, History storage selection and migration, StarNet task packets, revised Violet display and telemetry handling, and v11 publication checks. Violet card labels now resolve from bounded chat and subagent metadata.",
-  "previousManifestSha256": "265bcd14273f52caaa7fad7923add57e9bb726ad9c9d643cffb0a07fbdeaca3b",
+  "createdUtc": "2026-12-11T08:19:42.206139+00:00",
+  "scope": "Reviewed project hub, MW5, read-only MSI Jobs, MASTER observatory and restricted local Violet bridge, Windows rendering/capture/sensor worker, desktop host and guarded publication; private telemetry, payloads, credentials and binaries excluded. Additive Buddy companion, lock-owner media ingestion and authenticated project work report. Independent Stats workspace, contained native process lifecycle and guarded v6 application publication. Revision-checked settings, separate local recovery histories, MASTER review inbox and lifecycle validity guards. Reviewed cooler rendering and scheduling, observed subagent summaries, exact cooler-only publication and optional fixed-function startup setup. Media inbox project reports distinguish stored, searchable and delivered outcomes; current launcher publication dependency pins advance together while installed startup and sensor pins remain separate. AI workspace v8: local-model calibration/routing, scoped project context, isolated reviewed workers, paired TLS nodes and desktop image/audio/voice controls; private state and runtime payloads excluded. Violet AI v9: durable scoped operations, user-only local IPC and separate stdio plugin; exact model unload ownership and UI confirmation. Buddy AI native read-only facade, captured settings and byte-budget metadata; exact guarded launcher pin migration with retained startup dependencies. Selectable Command Deck and Violet Web cooler layouts, bounded content-free AI observations, confirmed lifecycle graph, fenced USB recovery and explicit delivery evidence. Violet Web polish: active-only stable density layouts, private exact-ID visible-chat metadata, bounded state animations, independent cached per-field hardware telemetry and separately pinned MSI CPU sensor delivery. Remote telemetry projects authenticated server-clock ages conservatively onto the GUI clock without relaxing five-second freshness or changing host clocks. Approved Violet Web visual fidelity: centered sparse composition, visual project association spokes, denser faster web particles and larger resource cards with VRAM padding. Installed visual candidate is frozen separately and excludes retained unfinished USB cleanup work in the checkout. Reviewed owned-helper graceful shutdown, retained cleanup ownership, serialized startup/recovery and numerical subagent count presentation; synthetic checks remain separate from physical acceptance. Approved visible card/hub ports and badge-aware exterior routing preserve native appearance and confirmed traffic semantics. Approved borderless card-to-Violet routes converge beneath opaque artwork, retain badge-aware exterior gutters, and preserve the concurrent installed AI bridge update. MSI CPU-only package-DTS publisher uses a pinned signed IntelMSR module and separately installed signed PawnIO driver; protected exact-hash migration preserves app/node/USB boundaries and the vendor rollback bytes. Prompt-aware Auto picker candidate: shared Balanced/Fast/Best quality routing, exact manual override, fixed classifier profile, durable selections and Buddy compatibility. Project evaluation evidence stays private; source/package checks do not establish installed model-quality acceptance. Reviewed embedded Violet 30 FPS coherent-pose artwork, bounded source-key resources, truthful animation selection and isolated physical acceptance; original atlas and transport retained. History v10: verified folder/ZIP intake, passive adapters, reviewed memories, immutable hybrid indexes, paired MSI replication, local-only client gateway, exact citations and explicit copy handoff. Private archive/dependency payloads stay outside Git; synthetic checks do not imply installed or human retrieval acceptance. November 2 audit repairs: transactional ordered exclusions, durable remote-worker recovery, exact model qualification, display request fencing, owned replica staging and eligibility-safe memory checkpoints. Coordinated UI, log, task, capability, vector, Git, sensor and matte optimizations; matched v10 package dependency validation. Source publication only. Includes the reviewed Fetch, History and desktop startup fixes and their regression coverage. Includes exact-model context profiles, History storage selection and migration, StarNet task packets, revised Violet display and telemetry handling, and v11 publication checks. Violet card labels now resolve from bounded chat and subagent metadata. Native sessions source candidate: immutable locally registered V5/VIOLET wrappers, explicit project/MCP selection, presence-only credential handling with optional Windows DPAPI storage, owned helper lifecycle, readiness/protocol identity, shared local inference reservation, retained recovery, and exact v12 desktop/cooler/StarNet packaging. Portable synthetic tests do not establish Windows installation or native model acceptance.",
+  "previousManifestSha256": "1da4781a61e5fc3ce31b7a5bc94d1192f5b6461e08c690a656cd7607a3ae098b",
   "files": [
     {
       "path": ".gitattributes",
@@ -25,8 +25,8 @@
     {
       "path": "README.md",
       "origin": "authored documentation or packaging metadata",
-      "bytes": 10308,
-      "sha256": "bf35bd002875ec34eb80a64d7aa88308648df531444e217674d42336f411e655"
+      "bytes": 10625,
+      "sha256": "ca48b6fed292bc07392c98a2e4598777a8c30ad1be90f523529de714d626da39"
     },
     {
       "path": "repository/MAGIX-EXTENSION-MANIFEST.json",
@@ -167,10 +167,16 @@
       "sha256": "308e68aaaaecd8c6d008bf8a15e304fa3f4429eca5602d94e2bf04b7087a5ef3"
     },
     {
+      "path": "repository/app/NATIVE-SESSIONS.md",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 13396,
+      "sha256": "81d3a43d942a4c9f8c330e8b34f3a17051e56bc5e588715ca522b5c5b9a29941"
+    },
+    {
       "path": "repository/app/README.md",
       "origin": "GUI and source-library audit addition",
-      "bytes": 35706,
-      "sha256": "f6c383ab70c5b1b333ee8dbaf919e65c1151a02a60b51a13191a06dbd8a42750"
+      "bytes": 36214,
+      "sha256": "2d0bdeb93d007474d9086dec42dfd95c08783f436c049d1f61ea13092cbaf5f8"
     },
     {
       "path": "repository/app/ai_bridge.py",
@@ -193,8 +199,8 @@
     {
       "path": "repository/app/interlinked_ai.py",
       "origin": "AI workspace, paired node, and isolated acceptance source",
-      "bytes": 139726,
-      "sha256": "46f0fd35e098ee99775268aa3c26a55b590bd9b06e9a2d1d55448b67733e34aa"
+      "bytes": 139976,
+      "sha256": "f15c799174f1f162198ba57e7d91ba1be637cc30442badadc186c2b99fd7ddc6"
     },
     {
       "path": "repository/app/interlinked_ai_bridge.py",
@@ -241,14 +247,14 @@
     {
       "path": "repository/app/interlinked_controller.py",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 27959,
-      "sha256": "7906c4dbc820696d0fb9ead2683f4ae1598f4277060668f54a44f38ba4c8b8d4"
+      "bytes": 28158,
+      "sha256": "8f271e9c3e7041d01ecb7bad2659738778e1c18616e6bc3d2b617eda94506691"
     },
     {
       "path": "repository/app/interlinked_gui.py",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 62037,
-      "sha256": "2b77bdc32694bc72e20e5804a1a89be2bbdaba49325719e6064a76e2a78c853b"
+      "bytes": 63351,
+      "sha256": "ee025403ba73d3a93ba3076733d124e5e93d63d3c9dbd6f4fca0fba5ad12b97b"
     },
     {
       "path": "repository/app/interlinked_history_gateway.py",
@@ -317,6 +323,12 @@
       "sha256": "a2fc965b482b629eeef6ab60ff8c2814f646d64622e98ef12ed37b14c16fa57a"
     },
     {
+      "path": "repository/app/interlinked_native_launcher.py",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 45935,
+      "sha256": "3ef0a2a3f6de68989cb0f4162628cc154f97dbe99efcf46cb62cbb6c555fbc88"
+    },
+    {
       "path": "repository/app/interlinked_stats.py",
       "origin": "Reviewed Stats application integration and isolated fixtures",
       "bytes": 18023,
@@ -339,6 +351,12 @@
       "origin": "Existing pending application source retained during MSI observer integration",
       "bytes": 5082,
       "sha256": "b4b97f179dd0b2a87502216b47a0244d6423eb41c6cefb835c4cdca8167781fe"
+    },
+    {
+      "path": "repository/app/native_launcher_worker.py",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 11236,
+      "sha256": "323ffadd3d37745a492c1023e45a43d9198047d6338bb79c700af5c915e9fbef"
     },
     {
       "path": "repository/app/test_ai.py",
@@ -749,6 +767,36 @@
       "sha256": "371dcb5b2536be3e340c267540a8a113b505c931dd065cb32a395b11102f57db"
     },
     {
+      "path": "repository/app/test_native_launcher.py",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 33638,
+      "sha256": "897c6c981c2c72166d41a964812a7e002f6974cc04bee684fb2ce1c27e95b67e"
+    },
+    {
+      "path": "repository/app/test_native_launcher_http.py",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 5035,
+      "sha256": "faf9b17dec3cf4e853ea72f92a92b5b771b5a683ea3df0068d2d39d448dbd8a1"
+    },
+    {
+      "path": "repository/app/test_native_launcher_integration.py",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 5933,
+      "sha256": "e519e0ade1df0ae97f436d6a91e1b8bde6b2dce1031512dbd359342dbb4f7bca"
+    },
+    {
+      "path": "repository/app/test_native_launcher_ui.js",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 13571,
+      "sha256": "82d2c00290d7c131f10ea997033353e72403989d57e13780e9df12f16e4c2f32"
+    },
+    {
+      "path": "repository/app/test_native_launcher_worker.py",
+      "origin": "Authored native sessions source candidate, documentation or synthetic validation",
+      "bytes": 10997,
+      "sha256": "fbce69f2a927030b67f185aac452bcf9e8ab9d19493136c2debf20b96467e6d3"
+    },
+    {
       "path": "repository/app/test_open_feedback.js",
       "origin": "GUI and source-library audit addition",
       "bytes": 5535,
@@ -787,20 +835,20 @@
     {
       "path": "repository/app/web/app.js",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 176513,
-      "sha256": "eafb825b04785b1d5b078fd370ce5784bc564eb05c0a7b74f6e9df507975911a"
+      "bytes": 189828,
+      "sha256": "a4df9f6a9fabd4c581795b618447e9c58b91df4e6508ded147e43884da3d0370"
     },
     {
       "path": "repository/app/web/index.html",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 47525,
-      "sha256": "561855d17fdd8583ebf8f7f67ece4b0ec8afc28b12cfc49db64f005f58b9104b"
+      "bytes": 51949,
+      "sha256": "637d8d5a8874dd7c3de6cc6acf60435d39c0e28c0ce971be60a25cac88d0883f"
     },
     {
       "path": "repository/app/web/style.css",
       "origin": "Buddy companion integration reviewed source",
-      "bytes": 50057,
-      "sha256": "f09d64473c1068cd0d0d94b86eb0bac883b5eac2a4e4ea9b003a8327a17fade1"
+      "bytes": 53516,
+      "sha256": "e8d4eb41b60d57292a43cd489302eccf055830c857a75badbc1e8adf77ca0e05"
     },
     {
       "path": "repository/assemble_source_snapshot.py",
@@ -859,14 +907,14 @@
     {
       "path": "repository/deployment/Interlinked-Cooler-Publication.psm1",
       "origin": "Reviewed guarded cooler-only publisher and synthetic tests",
-      "bytes": 16225,
-      "sha256": "1fa541c719e263863d1b6e6bb195824d3a1d948ddc0780652c3e6c1154c35a04"
+      "bytes": 16634,
+      "sha256": "a4faf6073d9ffa751d5c9d96ce676b04cf1388f45afac5975c14e1cceada6232"
     },
     {
       "path": "repository/deployment/Interlinked-Desktop-Publication.psm1",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 26155,
-      "sha256": "0b78f549990a570eef3c49351c286f7cf68882854dce1b3d7fac4ea8274178f6"
+      "bytes": 27162,
+      "sha256": "c72a0ec0becb18aeb2eddc34fe442c253e5a2bc0631b1a7fc6746c6122a9dbcd"
     },
     {
       "path": "repository/deployment/Publish-Interlinked-Cooler.ps1",
@@ -877,8 +925,8 @@
     {
       "path": "repository/deployment/Publish-Interlinked-Desktop.ps1",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 6848,
-      "sha256": "951a098a933fe855f2937e60608fd2bb42f4fc0417b62bf2e4a3fb9908f20f2a"
+      "bytes": 6943,
+      "sha256": "8486360194e1d1f62175ec32e8bd756531ecbe1beafe9f3c6001fa7edafac286"
     },
     {
       "path": "repository/deployment/Publish-Interlinked-GUI.ps1",
@@ -895,20 +943,20 @@
     {
       "path": "repository/deployment/README.md",
       "origin": "GUI and source-library audit addition",
-      "bytes": 12942,
-      "sha256": "1bca7a3518b0814aa82b9ae743fb3767a0f95cc9b1b9eff5ca46d9a0287d5eef"
+      "bytes": 13696,
+      "sha256": "11bdb3dfeb661885551997caf5eeba4ac0894d89a15d8044e4a5118a42e45318"
     },
     {
       "path": "repository/deployment/Test-Interlinked-Cooler-Publication.ps1",
       "origin": "Reviewed guarded cooler-only publisher and synthetic tests",
-      "bytes": 21541,
-      "sha256": "1c907b2bc2f18f7dccfc23724bc2535f40b911a8f6d212d402d3ef472b1d3fac"
+      "bytes": 25315,
+      "sha256": "39c03eeb0695f934f5f72e16ad526e47f20395e4616d976d1ac8c1e808a9ed55"
     },
     {
       "path": "repository/deployment/Test-Interlinked-Desktop-Publication.ps1",
       "origin": "reviewed Priority 2 source update",
-      "bytes": 46042,
-      "sha256": "e94aba9fc6a0f4e6871bc05480241035c81d6840d5760c71af742f76dabf40fd"
+      "bytes": 52107,
+      "sha256": "9af265ef1c82f6da05d053556a9f892ff39ee02d24e2bd02316aed39b5b77e3f"
     },
     {
       "path": "repository/deployment/import_magix_presets.py",
@@ -1591,8 +1639,8 @@
     {
       "path": "repository/starnet/README.md",
       "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
-      "bytes": 11301,
-      "sha256": "712f144d90e1323c6af7adaec982da45ecf5e6ab7bc70e5c611eca2ea1e4fc8c"
+      "bytes": 11332,
+      "sha256": "06f6528118e2d91023893e8193395943692d537d9934b7483b782032d0d15263"
     },
     {
       "path": "repository/starnet/catalog_packet.py",
@@ -1615,8 +1663,8 @@
     {
       "path": "repository/starnet/load_components.py",
       "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
-      "bytes": 6287,
-      "sha256": "08b60e5e0555b3eb851ca31f4cec07ca151fb04f7b6330fc561f388c0dfa159d"
+      "bytes": 6640,
+      "sha256": "37bf3f49d1cf5c63f49b6465912e461bd6fe0582c475f8b9c5187cebf0e3ce34"
     },
     {
       "path": "repository/starnet/test_catalog_packet.py",
@@ -1627,8 +1675,8 @@
     {
       "path": "repository/starnet/test_starnet.py",
       "origin": "reviewed StarNet CLI connector source, recipe and isolated tests",
-      "bytes": 24955,
-      "sha256": "0ee43d29493822a4005a27090917fca9b026de29064ef88cff77de8f2893c41f"
+      "bytes": 27187,
+      "sha256": "9071d71f5b7883220c7a61370528e203cb53315deb2e96b21e9a8fde46fb0904"
     },
     {
       "path": "repository/starnet/validate_recipe.js",

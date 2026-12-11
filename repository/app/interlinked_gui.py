@@ -1,7 +1,7 @@
 """INTERLINKED: loopback-only GUI for the unchanged reviewed MAGIX launcher.
 
 Python 3.12 standard library. No automatic save, release, application termination,
-credential storage, or public network listener. --demo never invokes the launcher.
+or public network listener. --demo never invokes native launchers or stores credentials.
 """
 from __future__ import annotations
 import argparse
@@ -107,7 +107,7 @@ def identifier(value):
     return value
 
 def load_companion(name):
-    need(name in ('interlinked_controller','interlinked_hub','interlinked_mw5','interlinked_master','interlinked_jobs','interlinked_buddy','interlinked_stats','interlinked_stats_process','interlinked_configuration','interlinked_ai','interlinked_ai_node','interlinked_ai_workspaces','interlinked_ai_bridge','interlinked_ai_ipc'),'Unknown companion module.')
+    need(name in ('interlinked_controller','interlinked_hub','interlinked_mw5','interlinked_master','interlinked_jobs','interlinked_buddy','interlinked_stats','interlinked_stats_process','interlinked_configuration','interlinked_ai','interlinked_ai_node','interlinked_ai_workspaces','interlinked_ai_bridge','interlinked_ai_ipc','interlinked_native_launcher'),'Unknown companion module.')
     if name in sys.modules:return sys.modules[name]
     path=Path(__file__).resolve().parent/(name+'.py')
     spec=importlib.util.spec_from_file_location(name,ordinary(path))
@@ -332,7 +332,8 @@ def production_runtime():
     expected.update({'interlinked_ai_bridge.py','interlinked_ai_ipc.py','ai_bridge.py'})
     expected.update({'interlinked_history_import.py','interlinked_history_store.py','interlinked_history_service.py','interlinked_history_runtime.py','interlinked_history_gateway.py'})
     expected.update({'interlinked_ai_context.py','web/ai_context.js'})
-    need(seal.get('format') == 'interlinked-gui-checksums-v11' and set(seal.get('files',{}))==expected,'GUI seal is missing or incomplete.')
+    expected.update({'interlinked_native_launcher.py','native_launcher_worker.py'})
+    need(seal.get('format') == 'interlinked-gui-checksums-v12' and set(seal.get('files',{}))==expected,'GUI seal is missing or incomplete.')
     for rel,sha in seal['files'].items():
         path=ordinary(app/rel);need(digest(path)==sha,'GUI file differs: '+rel)
     client=ordinary(KIT/'Project-Library-Client')
@@ -436,6 +437,8 @@ class Controller:
             self.job['reportingWarning']='Receipt write failed; active launcher control is retained: '+str(exc)
     def request_quit(self):
         with self.lock:
+            native=getattr(self,'native_launcher',None)
+            need(native is None or not native.blocks_quit(),'Finish the native client and confirmed server cleanup before exiting.')
             need(not self.busy(),'An operation or MAGIX session is still active. Close MAGIX and confirm Done first.')
             self.closing=True
     def close(self):
@@ -674,7 +677,12 @@ class Server(ThreadingHTTPServer):
         self.master=load_companion('interlinked_master').safe_service(controller.r,controller,
             violet_asset=getattr(controller.r,'master_violet',None) if controller.r.demo else None)
         self.jobs=load_companion('interlinked_jobs').safe_service(controller.r)
+        # Recovery reserves local inference before AI History/worker threads can
+        # start. Both providers subsequently share this exact lock.
+        controller.r.native_inference_slot=threading.Lock()
+        self.launcher=load_companion('interlinked_native_launcher').safe_service(controller.r,controller)
         self.ai=load_companion('interlinked_ai').safe_service(controller.r,controller,self.master)
+        controller.native_launcher=self.launcher
         self.master.ai_service=self.ai
         self.ai_bridge=None;self.ai_pipe=None;self.ai_bridge_error=None
         if hasattr(self.ai,'root'):
@@ -699,6 +707,8 @@ class Server(ThreadingHTTPServer):
         if bridge is not None:bridge.close()
         ai=getattr(self,'ai',None)
         if ai is not None:ai.close()
+        launcher=getattr(self,'launcher',None)
+        if launcher is not None:launcher.close()
         jobs=getattr(self,'jobs',None)
         if jobs is not None:jobs.close()
         master=getattr(self,'master',None)
@@ -754,7 +764,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200,value)
             elif path.startswith('/api/ai/'):
                 self.respond(200,self.server.ai.get(path[len('/api/ai/'):],parse_qs(parsed.query,strict_parsing=True)))
-            elif path=='/api/state' and not parsed.query:self.respond(200,self.server.controller.state())
+            elif path=='/api/launcher/state' and not parsed.query:self.respond(200,self.server.launcher.state())
+            elif path=='/api/state' and not parsed.query:
+                state=self.server.controller.state()
+                state['canQuit']=bool(state.get('canQuit')) and not self.server.launcher.blocks_quit()
+                self.respond(200,state)
             elif path=='/api/msi/jobs' and not parsed.query:self.respond(200,self.server.jobs.view())
             elif path=='/api/msi/jobs/log':
                 query=parse_qs(parsed.query,strict_parsing=True)
@@ -809,13 +823,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             self.gate(api=True,write=True)
-            need(self.path.startswith('/api/ai/') or self.path in ('/api/action','/api/session','/api/quit','/api/missing/report','/api/missing/status','/api/preferences','/api/hub/refresh','/api/mw5/check','/api/mw5/preview','/api/mw5/apply','/api/mw5/finish','/api/master/settings','/api/master/display','/api/master/voice-activity','/api/master/attention/acknowledge','/api/configuration/preview','/api/configuration/restore','/api/msi/jobs/refresh','/api/stats/action'),'Unknown action route.')
+            need(self.path.startswith('/api/ai/') or self.path in ('/api/launcher/select','/api/launcher/start','/api/launcher/stop','/api/launcher/dismiss','/api/launcher/credential','/api/action','/api/session','/api/quit','/api/missing/report','/api/missing/status','/api/preferences','/api/hub/refresh','/api/mw5/check','/api/mw5/preview','/api/mw5/apply','/api/mw5/finish','/api/master/settings','/api/master/display','/api/master/voice-activity','/api/master/attention/acknowledge','/api/configuration/preview','/api/configuration/restore','/api/msi/jobs/refresh','/api/stats/action'),'Unknown action route.')
             need(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON content type required.')
             need(self.headers.get('Transfer-Encoding') is None,'Chunked request bodies are not accepted.')
             limit=17*1024*1024 if self.path=='/api/ai/attachments' else MAX_BODY
             length=int(self.headers.get('Content-Length','-1'));need(0<=length<=limit,'Request too large or missing length.')
             body=json.loads(self.rfile.read(length));need(isinstance(body,dict),'JSON object required.')
-            if self.path=='/api/ai/bridge/confirm-unload':
+            if self.path.startswith('/api/launcher/'):
+                result=self.server.launcher.request(self.path[len('/api/launcher/'):],body)
+            elif self.path=='/api/ai/bridge/confirm-unload':
                 need(set(body)=={'id'} and self.server.ai_bridge is not None,'Choose an outstanding unload request.')
                 result=self.server.ai_bridge.confirm_unload(body['id'])
             elif self.path=='/api/ai/bridge/register-fixture':
@@ -889,7 +905,7 @@ def main():
             try:server.serve_forever(poll_interval=.25);break
             except KeyboardInterrupt:
                 try:controller.request_quit();break
-                except ValueError:print('Operation active: protection retained. Close MAGIX and use Done in the browser. No process was terminated.',flush=True)
+                except ValueError:print('Operation active: protection retained. Finish the managed application or native session normally. No process was terminated.',flush=True)
     finally:server.server_close();controller.close()
     return 0
 
